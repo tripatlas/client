@@ -9,6 +9,9 @@
 它与平台仓（服务端 + Web 前端 + 共享包）**并列**，两者之间
 只有一个耦合点：npm 依赖 **`@tripatlas/shared`**。
 
+> 在本仓改代码（编码代理 / 贡献者）先读 [`AGENTS.md`](./AGENTS.md)：命令、代码地图、
+> 注释与死代码规范、硬性约束都在那里。
+
 ---
 
 ## 铁律：不复制平台仓的任何业务逻辑
@@ -27,7 +30,7 @@
 > 必须消费**同一份** `@tripatlas/shared`，否则「App 里看到的」与「AI 侧预览的」就会割裂。
 >
 > **依赖方式**：本仓库把共享包当作**普通的 registry 依赖**
-> （`"@tripatlas/shared": "^0.1.0"`，来自 **GitHub Packages**），
+> （`"@tripatlas/shared": "^0.1.3"`，来自 **GitHub Packages**），
 > 任何机器 clone 下来 `npm install` 都能装上，**不依赖任何目录布局约定**。
 >
 > 本地开发若想指向**平台仓尚未发布的最新本地构建产物**，用可选脚本（路径由你传入）：
@@ -117,8 +120,8 @@ npm run dev          # → http://localhost:5174
 
 | 项 | 存放位置 | 说明 |
 |---|---|---|
-| 服务端地址 | `localStorage` / Preferences | 登录页「测试连接」+ 登录成功后落盘；换服务端不必重装 |
-| 登录态（token / 用户） | 同上 | 退出登录会清掉 |
+| 服务端地址 | `localStorage`（`tripatlas.connection`） | 登录页「测试连接」+ 登录成功后落盘；换服务端不必重装 |
+| 登录态（token / 用户） | `localStorage`（zustand persist） | 退出登录会清掉 |
 | 看板定位（当前节点 / 选择的方式 / 跳过 / 其他说明） | `localStorage`，键 `tripatlas.live.<planId>` | 按计划隔离，只影响本机展示 |
 
 ---
@@ -167,16 +170,21 @@ tripatlas-client/
 ├── index.html
 ├── .npmrc                             # @tripatlas:registry=https://npm.pkg.github.com
 ├── .env.example                       # 环境变量清单
-├── .github/workflows/
-│   ├── ci.yml                         # 类型检查 → 测试 → 跨仓视觉门禁 → 构建 → Android assemble
-│   └── dependabot.yml
+├── .github/
+│   ├── dependabot.yml                 # 依赖升级策略
+│   └── workflows/
+│       ├── ci.yml                     # 卫生检查 → 类型检查 → ESLint → 测试 → 跨仓视觉门禁 → 构建 → Android assemble
+│       └── publish-release.yml        # tag 发布：GitHub Release + debug APK
 ├── docs/
 │   ├── 联调指南.md                    # 起平台仓服务 / 切换 API / 共享包升级注意事项
 │   ├── 共享包升级指南.md              # 包升级流程与门禁处理
 │   └── android-生成指南.md            # 生成原生工程 + 编译 APK 的完整命令序列
 ├── scripts/
 │   ├── verify-shared-render.mjs       # 共享包导入冒烟 + 基线快照比对（--write 可更新基线）
-│   └── check-hygiene.mjs              # 仓库卫生检查（禁本机路径 / 仓库外本地材料引用）
+│   ├── verify-cross-repo.mjs          # 跨仓对拍（两仓都在时用，CI 跑）
+│   ├── check-hygiene.mjs              # 仓库卫生检查（禁本机路径 / 仓库外本地材料引用）
+│   ├── link-shared.mjs                # 指向本地未发布的共享包构建产物
+│   └── clean-vite-cache.mjs           # 清 Vite 缓存（测试前跑，防旧产物）
 ├── src/
 │   ├── main.tsx                       # 入口：注入令牌 → 初始化原生插件 → 挂载 React
 │   ├── App.tsx                        # Providers（React Query + Router + ErrorBoundary）
@@ -213,7 +221,7 @@ tripatlas-client/
 │   │   ├── AppShell.tsx               # 顶栏 + 内容区
 │   │   ├── LocalDataMerge.tsx         # ★ 本地数据合并卡片（远端模式才出现）
 │   │   ├── TripHtmlView.tsx           # 共享包渲染产物的挂载点
-│   │   ├── MapView.tsx                # 地图占位（容器 + 数据清单，不内嵌 SDK）
+│   │   ├── MapView.tsx                # 地图区域（配了高德 Key 就注入 SDK，否则降级为静态路线清单）
 │   │   ├── SettlementPanel.tsx        # 结算面板（算法来自共享包 split）
 │   │   ├── EmptyState.tsx
 │   │   └── ErrorBoundary.tsx
@@ -253,7 +261,10 @@ tripatlas-client/
 |---|---|---|
 | `/login` | 登录 | 公开 |
 | `/plans` | 计划列表 | 登录 |
-| `/plans/:planId` | 计划详情（重定向到 itinerary） | 成员 |
+| `/plans/new` | 新建计划 | 登录 |
+| `/plans/:planId` | 计划详情外壳（默认重定向到 `live`） | 成员 |
+| `/plans/:planId/live` | 今日（执行视角 + 快捷记账） | 成员 |
+| `/plans/:planId/profile` | 补充计划资料 | 成员 |
 | `/plans/:planId/itinerary` | 行程 Tab | 成员 |
 | `/plans/:planId/expenses` | 记账 Tab | 成员 |
 | `/plans/:planId/team` | 团队与权限 | 成员 |
@@ -263,33 +274,6 @@ tripatlas-client/
 
 > 客户端使用 **hash 路由**（`createHashRouter`）—— Capacitor 的 WebView 从
 > `https://localhost` 加载本地资产，hash 路由在浏览器与 WebView 里行为一致。
-
----
-
-## 仓库约定
-
-写在最前面，因为这是**每次提交都要自查**的硬性约束：
-
-| 约定 | 说明 |
-|---|---|
-| **不得出现本机相关内容** | 绝对路径（Windows 盘符形式、Unix 用户主目录形式）、本机用户名 / 主机名、个人目录结构、本机专属运行产物路径 —— 一律禁止。改用**相对路径**、环境变量、`~/.npmrc` 这类用户主目录占位，或显式参数 |
-| **不得引用仓库外的本地材料** | 仓库要自解释：clone 下来照着 README 就能跑。文档路径、章节号、需求 / 设计文档的编号引用一律不写；跨仓协作只提**仓库名 + 相对路径 + 环境变量名** |
-| **不得复制平台仓的业务逻辑** | 见上文铁律表：契约、算法、渲染器、令牌、解析器全部来自 `@tripatlas/shared` |
-| **基线快照不得手改** | `src/test/__snapshots__/trip-render-reference.html` 必须由 `node scripts/verify-shared-render.mjs --write` 从渲染器产出。手改会让跨仓门禁失去意义 |
-
-提交前自检：
-
-```bash
-npm run check:hygiene
-```
-
-该脚本会扫描 `src` / `scripts` / `docs` / `README.md` / 根配置 / CI，
-拦截**绝对路径、用户主目录、本机用户名与工作目录标记、本机时间戳，
-以及指向仓库外本地材料的路径、文档章节号引用、旧参考样例文件名**。
-CI 里也会跑这一条。
-
-> 脚本里的禁用模式是**运行时由片段拼出来的** —— 因为脚本自己也要被扫描，
-> 明文写出来会把自己判为违规。改脚本时请保持这一性质。
 
 ---
 
@@ -354,6 +338,7 @@ npm run verify:cross-repo -- <平台仓根目录>   # 跨仓对拍（仅 CI：�
 |---|---|
 | Capacitor 工程化（配置 / 构建 / CI） | ✅ 完成 |
 | 应用壳 + 同构路由表 + 5 类页面 | ✅ 完成 |
-| API 客户端 + 本地降级（Dexie + 参考样例） | ✅ 完成 |
+| API 客户端 + 本地模式（Dexie，空库起步） | ✅ 完成 |
+| 离线记账队列（Dexie outbox，幂等 + 退避 + 账号隔离） | ✅ 完成 |
 | 跨仓视觉一致性门禁（diff = 0） | ✅ 完成（`npm run verify:visual`） |
-| Android 原生工程 | ✅ 已生成（`android/`），`cap sync` 通过；**APK 未编译** —— 需 **JDK 21** 与 Android SDK，详见 [docs/android-生成指南.md](docs/android-生成指南.md) |
+| Android 原生工程 | ✅ 已生成（`android/`），`cap sync` 通过；`npm run android:assemble` 可出 debug APK（需 **JDK 21** 与 Android SDK，详见 [docs/android-生成指南.md](docs/android-生成指南.md)） |

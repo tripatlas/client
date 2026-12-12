@@ -111,7 +111,6 @@ export function LiveTripPage(): JSX.Element {
     },
   });
 
-  // 状态持久化（本机）。
   useEffect(() => {
     try {
       localStorage.setItem(`tripatlas.live.${plan.id}`, JSON.stringify(state));

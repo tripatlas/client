@@ -59,5 +59,5 @@ export function applyDesignTokens(target: HTMLElement | null = document.document
   }
 }
 
-/** 导出宿主令牌表（供测试断言「没有自造渲染器令牌」）。 */
+/** 导出宿主令牌表（预留：供测试断言「没有自造渲染器令牌」，当前无用例引用）。 */
 export const APP_TOKEN_ENTRIES: ReadonlyArray<readonly [string, string]> = Object.entries(APP_TOKENS);

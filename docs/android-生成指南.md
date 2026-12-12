@@ -162,8 +162,8 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 服务端跨域白名单的环境变量是 **`CORS_ORIGINS`**（逗号分隔，空 = 不允许任何跨域来源）：
 
 ```bash
-# 平台仓根目录
-CORS_ORIGINS="capacitor://localhost,https://localhost" PORT=8080 npm run dev --workspace @tripatlas/server
+# 平台仓 apps/server 目录（先 npm run build）
+CORS_ORIGINS="capacitor://localhost,https://localhost" PORT=8080 npm start
 ```
 
 服务端监听地址由 `HOST` 控制，**默认已是 `0.0.0.0`**，局域网内真机可直接访问，

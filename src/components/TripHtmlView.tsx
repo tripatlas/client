@@ -59,7 +59,6 @@ export function TripHtmlView({ data, options, active = true, filter }: TripHtmlV
 
   const artifacts = useMemo(() => buildTripArtifacts(data, options), [data, options]);
 
-  // 注入作用域 CSS。
   useEffect(() => {
     injectScopedCss(artifacts.scopedCss);
   }, [artifacts.scopedCss]);

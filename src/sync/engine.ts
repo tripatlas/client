@@ -296,10 +296,9 @@ export class SyncEngine {
       }
 
       await remove(this.db, appliedIds);
-      // ⚠️ **不写 pull 游标**。push 返回的 `server_cursor` 与「我拉到哪了」无关；
-      // 早先这里把 push 的游标写进 pull 游标键，于是每次本地记账都会把游标推到
-      // 「现在」—— 这期间**别人**产生的变更会被永久跳过（共享计划下必现）。
-      // pull 游标只由 `pull()` 写。
+      // ⚠️ **不写 pull 游标**。push 返回的 `server_cursor` 与「我拉到哪了」无关，
+      // 写进去会把游标推到「现在」—— 这期间**别人**产生的变更会被永久跳过
+      // （共享计划下必现）。pull 游标只由 `pull()` 写。
       if (summary.applied > 0) storage.setItem(lastSyncedAtKeyFor(), this.now().toISOString());
       this.lastError = summary.failed > 0 || summary.conflicts > 0 ? '部分变更未同步成功，请查看队列' : null;
     } catch (error) {
@@ -341,7 +340,7 @@ export function getSyncEngine(factory: () => SyncEngine): SyncEngine {
   return engine;
 }
 
-/** 重置单例（测试用）。 */
+/** 重置单例（预留：测试用，当前无用例调用）。 */
 export function resetSyncEngine(): void {
   engine = null;
 }
