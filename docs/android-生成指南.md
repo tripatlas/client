@@ -36,7 +36,7 @@ java version "1.8.0_513"          ← AGP 8.13 要求 JVM ≥ 11；Capacitor 8 �
 $ echo $ANDROID_HOME                ← 空；ANDROID_SDK_ROOT 亦为空
 ```
 
-> 结论：**Android 原生工程已生成且可同步**，缺的只是「本机的 JDK 17+ 与 Android SDK」这一层
+> 结论：**Android 原生工程已生成且可同步**，缺的只是「本机的 JDK 21 与 Android SDK」这一层
 > 构建环境，不是工程本身的问题。下面的命令序列在一台具备该环境的机器上可直接产出 APK。
 
 ---
@@ -45,7 +45,7 @@ $ echo $ANDROID_HOME                ← 空；ANDROID_SDK_ROOT 亦为空
 
 | 项 | 要求 | Windows 安装建议 |
 |---|---|---|
-| JDK | **17 或 21**（AGP 8.13 要求 JVM ≥ 11） | Temurin JDK 17 / 21，设置 `JAVA_HOME` |
+| JDK | **21** | Temurin JDK 21，设置 `JAVA_HOME` 指向它 |
 | Android SDK | Platform **35**、Build-Tools **35.0.0**、Platform-Tools | Android Studio → SDK Manager |
 | `ANDROID_HOME` | 指向 SDK 根目录 | `setx ANDROID_HOME "%LOCALAPPDATA%\Android\Sdk"` |
 | Node | ≥ 22 | — |
@@ -53,7 +53,7 @@ $ echo $ANDROID_HOME                ← 空；ANDROID_SDK_ROOT 亦为空
 检查：
 
 ```bash
-java -version                 # 必须 ≥ 17
+java -version                 # 必须能跑 Gradle 8.14.3（见下方说明）
 echo $ANDROID_HOME            # 必须非空
 sdkmanager --list             # 必须能看到 platforms;android-35
 ```
@@ -69,11 +69,10 @@ cd tripatlas-client
 # ── 1) 安装依赖（共享包走 file: 指向平台仓） ──────────────────
 npm install
 
-# ── 2) 构建平台仓的共享包（客户端依赖它的 dist） ─────────────
-cd ../tripatlas-platform
-npm install
-npm run build --prefix packages/shared
-cd ../tripatlas-client
+# ── 2) （可选）若要指向未发布的本地共享包 ────────────────────
+#     默认从 GitHub Packages 安装共享包，无需此步；
+#     需要本地构建产物时，在平台仓里构建，再回本仓库执行：
+#     npm run link:shared -- <平台仓>/packages/shared
 
 # ── 3) 类型检查 + 测试 + 构建 web 资产 ──────────────────────
 npm run typecheck
@@ -173,7 +172,9 @@ TRIP_ALLOWED_ORIGINS="capacitor://localhost,https://localhost" PORT=8080 npm run
 
 | 现象 | 原因 | 处理 |
 |---|---|---|
-| `Dependency requires at least JVM runtime version 11` | JDK 8 | 装 JDK 17/21 并更新 `JAVA_HOME` |
+| `Dependency requires at least JVM runtime version 11` | JDK 太旧 | 装 JDK 21 并更新 `JAVA_HOME` |
+| `Unsupported class file major version 69` | 用了 JDK 25（Gradle 8.14.3 不支持） | 换回 **JDK 21** |
+| 缺少 `java.toolchain.languageVersion = 21` | 只装了 JDK 17 | 装 **JDK 21**（插件 toolchain 要求） |
 | `SDK location not found` | `ANDROID_HOME` 未设 | 设置环境变量；或生成 `android/local.properties`：`sdk.dir=<SDK 路径>` |
 | `Failed to install the Android SDK` | SDK 组件缺失 | SDK Manager 装 Platform 35 + Build-Tools 35.0.0 |
 | 装上 App 后白屏 | `webDir` 没有产物 | 先 `npm run build` 再 `npx cap sync android` |

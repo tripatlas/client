@@ -6,7 +6,7 @@
 这个仓库是一个 **Capacitor 壳 + 页面编排层**：它把行程、账单、成员、分享这些页面
 在手机 / 平板 / 浏览器里跑起来，视觉表现与导出产物**逐字节一致**，离线也能用。
 
-它与平台仓（`tripatlas-platform`，服务端 + Web 前端 + 共享包）**并列**，两者之间
+它与平台仓（服务端 + Web 前端 + 共享包）**并列**，两者之间
 只有一个耦合点：npm 依赖 **`@tripatlas/shared`**。
 
 ---
@@ -26,10 +26,18 @@
 > 客户端**不允许 fork** 共享包的渲染器或算法 —— 三端（Web / 移动端 / 导出 HTML）
 > 必须消费**同一份** `@tripatlas/shared`，否则「App 里看到的」与「AI 侧预览的」就会割裂。
 >
-> **依赖方式**：开发期 `package.json` 里写
-> `"@tripatlas/shared": "file:../tripatlas-platform/packages/shared"`，
-> 指向平台仓的本地构建产物；正式发布后改回 `"^0.1.0"`，从 **GitHub Packages** 安装。
-> 本仓库**不复制、不改写**共享包源码。
+> **依赖方式**：本仓库把共享包当作**普通的 registry 依赖**
+> （`"@tripatlas/shared": "^0.1.0"`，来自 **GitHub Packages**），
+> 任何机器 clone 下来 `npm install` 都能装上，**不依赖任何目录布局约定**。
+>
+> 本地开发若想指向**平台仓尚未发布的最新本地构建产物**，用可选脚本（路径由你传入）：
+>
+> ```bash
+> npm run link:shared -- <共享包目录>
+> ```
+>
+> 该脚本用 `npm install --no-save --no-package-lock` 临时指向本地目录，
+> **不改 `package.json`、不改 lock**。本仓库**不复制、不改写**共享包源码。
 
 ---
 
@@ -40,7 +48,7 @@
 | 项 | 要求 |
 |---|---|
 | Node.js | **≥ 22**（Capacitor 8 CLI 要求 `node >= 22`） |
-| JDK + Android SDK | 仅编译 APK 时需要（JDK 17/21 + Platform 35），见 [docs/android-生成指南.md](docs/android-生成指南.md) |
+| JDK + Android SDK | 仅编译 APK 时需要（**JDK 21** + Platform 35），见 [docs/android-生成指南.md](docs/android-生成指南.md) |
 
 ### 安装
 
@@ -48,14 +56,18 @@
 npm install
 ```
 
-> `file:` 依赖会被 npm 建成**符号链接**
-> （`node_modules/@tripatlas/shared → ../tripatlas-platform/packages/shared`），
-> 因此平台仓重新构建共享包后，客户端**无需重装**即可生效。
->
-> 若共享包还没有构建产物，先在平台仓里构建一次：
+> 共享包从 **GitHub Packages** 安装（`.npmrc` 已配置 `@tripatlas:registry`
+> 与 `${NODE_AUTH_TOKEN}` 占位）。鉴权 token 由**环境变量**注入，**永不入库**：
 >
 > ```bash
-> cd ../tripatlas-platform && npm run build --prefix packages/shared
+> export NODE_AUTH_TOKEN=<你的 GitHub PAT>      # Windows: $env:NODE_AUTH_TOKEN=<PAT>
+> npm install
+> ```
+>
+> 若要指向**尚未发布**的本地构建产物（可选）：
+>
+> ```bash
+> npm run link:shared -- <共享包目录>
 > ```
 
 ### 开发
@@ -79,6 +91,8 @@ npm run dev          # → http://localhost:5174
 | `npm test` | Vitest 全量测试（含**跨仓视觉一致性门禁**） |
 | `npm run verify:visual` | 只跑跨仓视觉门禁（渲染产物 **diff = 0**） |
 | `npm run verify:shared` / `npm run verify:shared-render` | 共享包导入冒烟 + 基线比对（带完整输出） |
+| `npm run verify:cross-repo -- <平台仓根目录>` | 跨仓对拍：Web 端快照 vs 客户端快照（**仅 CI**：两个仓都在时跑） |
+| `npm run link:shared -- <共享包目录>` | 可选：临时把共享包指向本地构建产物（不改 `package.json` / lock） |
 | `npm run check:hygiene` | 仓库卫生检查（禁本机路径 / 仓库外本地材料引用），CI 也会跑 |
 | `npm run build` | 类型检查 + Vite 生产构建 → `dist/` |
 | `npm run cap:sync` | 构建 web 资产并同步到 Android 工程 |
@@ -242,7 +256,7 @@ CI 里也会跑这一条。
 ### 与平台仓的分工
 
 ```
-tripatlas-platform/                    tripatlas-client/            （本仓库）
+平台仓（服务端 + Web 前端）              本仓库（客户端）
 ├── packages/shared/                   ├── src/pages/…              页面编排
 │   └── @tripatlas/shared              ├── src/api/client.ts        HTTP 客户端
 │       ├ 契约 / 类型                  ├── src/data/repository.ts   仓储（远端 / 本地）
@@ -252,15 +266,16 @@ tripatlas-platform/                    tripatlas-client/            （本仓库
 └── apps/server + apps/web
 ```
 
-依赖方向**单向**：`tripatlas-client → @tripatlas/shared`。
-本仓库不引用平台仓的任何源文件，只通过 npm 包消费。
+依赖方向**单向**：客户端 → `@tripatlas/shared`。
+本仓库**不引用平台仓的任何源文件**，只通过 npm 包消费；也不假定平台仓在磁盘上的位置。
 
 ### 跨仓视觉一致性门禁
 
 同一份参考数据在 **Web 端** 与 **移动端** 渲染出的 HTML 必须 **diff = 0**。
 
 ```bash
-npm run verify:visual
+npm run verify:visual        # 单元测试内的门禁（只依赖本仓 + npm 依赖）
+npm run verify:cross-repo -- <平台仓根目录>   # 跨仓对拍（仅 CI：两个仓都在时）
 ```
 
 机制（三层）：
@@ -270,8 +285,9 @@ npm run verify:visual
    （标题 / 年份 / 人数，见 `src/data/fixtures/seed-profile.json`）；
    迁移器的 `year` 缺省值是当前年份，不显式钉死会让结果随系统时间漂移；
 3. **基线 + 跨仓对拍** —— 本仓库存档基线快照
-   `src/test/__snapshots__/trip-render-reference.html`（**在本仓库内**，运行时不依赖平台仓）；
-   平台仓的 Web 端若也存档了同名基线快照，两者直接逐字节比对。
+   `src/test/__snapshots__/trip-render-reference.html`（**在本仓库内**，单元测试不依赖平台仓）；
+   平台仓的 Web 端也存档了同名基线快照，两者由
+   `npm run verify:cross-repo -- <平台仓根目录>` **逐字节比对**（CI 阻断项）。
 
 ### 共享包升级
 
