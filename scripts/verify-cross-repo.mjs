@@ -147,12 +147,13 @@ if (!clientProfile || !platformSeed) {
   record('迁移参数', false, '演示数据画像或平台仓 Web 端种子数据缺失');
 } else {
   const profile = JSON.parse(clientProfile);
+  // 引号风格容错：单双引号都接受，避免平台仓改格式化就把门禁打红。
   const checks = [
-    ['标题', `title: '${profile.title}'`],
-    ['年份', `year: ${profile.year}`],
-    ['人数', `travelers: ${profile.travelers}`],
+    ['标题', [`title: '${profile.title}'`, `title: "${profile.title}"`]],
+    ['年份', [`year: ${profile.year}`]],
+    ['人数', [`travelers: ${profile.travelers}`]],
   ];
-  const missing = checks.filter(([, needle]) => !platformSeed.includes(needle));
+  const missing = checks.filter(([, needles]) => !needles.some((n) => platformSeed.includes(n)));
   record(
     '迁移参数（平台仓 Web 端 vs 客户端画像）',
     missing.length === 0,
@@ -161,6 +162,35 @@ if (!clientProfile || !platformSeed) {
       : `不一致，平台仓 Web 端未使用：${missing.map(([name]) => name).join('、')}`,
   );
 }
+
+/* ── 3b) 基线快照的哈希锚定 + 生成器存在性 ──────────────────── */
+// 上面的「基线快照逐字节对拍」是权威判据；这里再钉两件事：
+//   ① 基线哈希等于双方约定的常量（防止有人同时改两边却不知情）；
+//   ② 平台仓 Web 端存在**基线生成脚本**（保证基线是渲染器产出，不是手写）。
+const EXPECTED_BASELINE_SHA256 =
+  'fd820780a33235ab1ed7716bd371d85a61244d97225f16712ddcdc3b2c439a6d';
+
+if (clientBaseline) {
+  const actual = sha256(clientBaseline);
+  record(
+    '基线哈希锚定',
+    actual === EXPECTED_BASELINE_SHA256,
+    actual === EXPECTED_BASELINE_SHA256
+      ? `与约定常量一致（${actual}）`
+      : `与约定常量不一致：期望 ${EXPECTED_BASELINE_SHA256}，实际 ${actual}`,
+  );
+}
+
+const platformGeneratorExists = [
+  path.join(platformRoot, 'apps', 'web', 'scripts', 'generate-render-baseline.ts'),
+  path.join(platformRoot, 'apps', 'web', 'scripts', 'generate-render-baseline.mjs'),
+].some((candidate) => existsSync(candidate));
+
+record(
+  '平台仓基线生成器（保证基线非手写）',
+  platformGeneratorExists,
+  platformGeneratorExists ? '已找到基线生成脚本' : '未找到基线生成脚本（Web 端尚未提供）',
+);
 
 /* ── 4) 同源断言 ───────────────────────────────────────────── */
 

@@ -16,7 +16,13 @@ interface SettlementPanelProps {
   expenses: readonly Expense[];
   /** 成员集合。 */
   members: readonly Member[];
-  /** 当前用户 id（分享页不传）。 */
+  /**
+   * 当前用户**所在计划的成员 id**（`Member.id`）。
+   *
+   * ⚠️ **注意 id 空间**：成员 id（`Member.id`）与平台用户 id（`Member.user_id`）
+   * 是两套不同的 id。账单上的 `payer_id` / `shares` 的键都是**成员 id**，
+   * 因此这里必须传成员 id —— 传平台用户 id 会导致「自己付的账单」认不出来。
+   */
   currentMemberId?: string;
 }
 
