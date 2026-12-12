@@ -21,6 +21,14 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# 默认令牌只对**本仓**有效，读不到私有的平台仓；私有 registry 也要鉴权。
+# 因此这里需要两个仓级 Secret（由仓库管理员在 Settings → Secrets 一次性配置）：
+#   PLATFORM_REPO_TOKEN —— 有权读取 tripatlas/platform 的令牌（checkout 用）
+#   NODE_AUTH_TOKEN      —— 有 read:packages 权限的令牌（npm 装 @tripatlas/shared 用）
+# 两者可以是同一个令牌。**不要把令牌值写进本文件。**
+permissions:
+  contents: read
+
 jobs:
   check:
     name: 类型检查 / 测试 / 构建 / 跨仓视觉门禁
@@ -37,6 +45,8 @@ jobs:
         with:
           repository: tripatlas/platform
           path: tripatlas-platform
+          # 默认 GITHUB_TOKEN 只对 tripatlas/client 有效，读不到私有的平台仓
+          token: ${{ secrets.PLATFORM_REPO_TOKEN }}
 
       - name: 安装 Node
         uses: actions/setup-node@v4
@@ -57,6 +67,9 @@ jobs:
 
       - name: 安装客户端依赖（共享包装本地 tarball，模拟 registry 安装）
         working-directory: tripatlas-client
+        # npm ci 会按 lockfile 从私有 registry 拉 @tripatlas/shared → 需要鉴权
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN }}
         run: |
           npm ci --ignore-scripts
           npm install --no-save --no-package-lock "$RUNNER_TEMP"/tripatlas-shared-*.tgz
@@ -112,6 +125,8 @@ jobs:
         with:
           repository: tripatlas/platform
           path: tripatlas-platform
+          # 默认 GITHUB_TOKEN 只对 tripatlas/client 有效，读不到私有的平台仓
+          token: ${{ secrets.PLATFORM_REPO_TOKEN }}
 
       - name: 安装 Node
         uses: actions/setup-node@v4
@@ -129,6 +144,9 @@ jobs:
 
       - name: 安装客户端依赖（共享包装本地 tarball，模拟 registry 安装）
         working-directory: tripatlas-client
+        # npm ci 会按 lockfile 从私有 registry 拉 @tripatlas/shared → 需要鉴权
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN }}
         run: |
           npm ci --ignore-scripts
           npm install --no-save --no-package-lock "$RUNNER_TEMP"/tripatlas-shared-*.tgz
