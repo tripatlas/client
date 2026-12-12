@@ -63,7 +63,11 @@ jobs:
         working-directory: tripatlas-platform
         run: |
           npm run build --prefix packages/shared
-          npm pack --prefix packages/shared --pack-destination "$RUNNER_TEMP"
+          # ⚠️ 必须用 --workspace，不能用 --prefix：
+          # `npm pack --prefix packages/shared` 会在 **workspace 根**打包，
+          # 产出 tripatlas-platform-0.1.0.tgz（根目录 262 个文件），
+          # 后续 `npm install .../tripatlas-shared-*.tgz` 匹配不到 → ENOENT。
+          npm pack --workspace=@tripatlas/shared --pack-destination "$RUNNER_TEMP"
 
       - name: 安装客户端依赖（共享包装本地 tarball，模拟 registry 安装）
         working-directory: tripatlas-client
@@ -140,7 +144,11 @@ jobs:
         run: |
           npm ci
           npm run build --prefix packages/shared
-          npm pack --prefix packages/shared --pack-destination "$RUNNER_TEMP"
+          # ⚠️ 必须用 --workspace，不能用 --prefix：
+          # `npm pack --prefix packages/shared` 会在 **workspace 根**打包，
+          # 产出 tripatlas-platform-0.1.0.tgz（根目录 262 个文件），
+          # 后续 `npm install .../tripatlas-shared-*.tgz` 匹配不到 → ENOENT。
+          npm pack --workspace=@tripatlas/shared --pack-destination "$RUNNER_TEMP"
 
       - name: 安装客户端依赖（共享包装本地 tarball，模拟 registry 安装）
         working-directory: tripatlas-client
