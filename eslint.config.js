@@ -12,9 +12,9 @@
  *
  * 规则一（地址不硬编码 / 见 src/api/client.ts 文件头「铁律 1」）：
  *   `src/**` 里不得出现 `http://` / `https://` 的**字面量**地址，也不得出现
- *   `localhost` / `127.0.0.1` 字面量 —— base URL 一律来自 `VITE_API_BASE_URL`
- *   （`src/config/env.ts`）。放开这条口子，产品代码里就会散落「本机能跑、
- *   别人机器跑不了」的地址。
+ *   `localhost` / `127.0.0.1` 字面量 —— 服务端地址一律由用户在登录页
+ *   **运行时输入**（`src/config/connection.ts`）。放开这条口子，产品代码里
+ *   就会散落「本机能跑、别人机器跑不了」的地址。
  *
  * 规则二（业务算法不得落在本仓 / 见 README「不包含重复业务逻辑」）：
  *   `src/**` 不得 import `@tripatlas/shared` 的**算法内部实现**以外的东西 ——
@@ -122,16 +122,15 @@ export default [
   {
     // ── 规则一：产品代码里不得出现硬编码地址 ─────────────────────
     files: ['src/**/*.{ts,tsx}'],
-    // 三个**有正当理由**的豁免，其余一律不许出现字面量地址：
-    //   - src/config/env.ts / apiBaseUrl.ts：本身就是「地址合法性校验」的实现，
-    //     必须把 localhost / 127.0.0.1 等写死才能做白名单判断；
+    // 两个**有正当理由**的豁免，其余一律不许出现字面量地址：
+    //   - src/config/connection.ts：本身就是「地址合法性校验」的实现，
+    //     必须把 http:// 前缀与 localhost / 127.0.0.1 等写死才能做补全与白名单判断；
     //   - src/components/MapView.tsx：注入的是高德 SDK 的**厂商固定地址**
     //     （https://webapi.amap.com/maps），不是本产品的 API base URL，
     //     由 D19.1「薄封装组件直接调用高德 API」明确要求。
     ignores: [
       'src/test/**',
-      'src/config/env.ts',
-      'src/config/apiBaseUrl.ts',
+      'src/config/connection.ts',
       'src/components/MapView.tsx',
     ],
     rules: {
@@ -140,17 +139,17 @@ export default [
         {
           selector: "Literal[value=/^https?:\\/\\//]",
           message:
-            '禁止硬编码 http(s) 地址：base URL 一律来自 VITE_API_BASE_URL（见 src/config/env.ts）。',
+            '禁止硬编码 http(s) 地址：服务端地址一律由登录页运行时输入（见 src/config/connection.ts）。',
         },
         {
           selector: "Literal[value=/^(localhost|127\\.0\\.0\\.1)(:|$)/]",
           message:
-            '禁止硬编码本机地址：base URL 一律来自 VITE_API_BASE_URL（见 src/config/env.ts）。',
+            '禁止硬编码本机地址：服务端地址一律由登录页运行时输入（见 src/config/connection.ts）。',
         },
         {
           selector: "TemplateElement[value.raw=/^https?:\\/\\//]",
           message:
-            '禁止硬编码 http(s) 地址：base URL 一律来自 VITE_API_BASE_URL（见 src/config/env.ts）。',
+            '禁止硬编码 http(s) 地址：服务端地址一律由登录页运行时输入（见 src/config/connection.ts）。',
         },
       ],
     },

@@ -1,13 +1,37 @@
 /**
  * 计划列表页。
+ * ---------------------------------------------------------------
+ * 除了列表本身，这里还承担两个「数据源相关」的入口：
+ * - 本地数据合并卡片（连上服务端后，把本地记的账合并上去）；
+ * - 连接信息页脚（当前连的哪个服务端 / 切回本地）。
  */
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 
 import { AppShell } from '../components/AppShell';
 import { EmptyState } from '../components/EmptyState';
+import { LocalDataMerge } from '../components/LocalDataMerge';
 import { getRepository } from '../data/repository';
 import { formatRelative } from '../lib/format';
+import { useConnection } from '../state/useConnection';
+
+/** 连接信息页脚。 */
+function ConnectionFooter(): JSX.Element {
+  const connection = useConnection();
+  return (
+    <div className="app-card">
+      <h2 className="app-card__title">数据源</h2>
+      <p className="app-muted" style={{ wordBreak: 'break-all' }}>
+        {connection.mode === 'local'
+          ? '本地模式：数据只保存在这台设备上，未连接服务端。'
+          : `已连接：${connection.base_url}`}
+      </p>
+      <Link className="app-button app-button--ghost app-button--block" to="/login">
+        {connection.mode === 'local' ? '连接服务端 / 登录' : '切换服务端或账号'}
+      </Link>
+    </div>
+  );
+}
 
 /** 计划列表页。 */
 export function PlanListPage(): JSX.Element {
@@ -19,6 +43,7 @@ export function PlanListPage(): JSX.Element {
 
   return (
     <AppShell title="我的计划">
+      <LocalDataMerge />
       {isPending ? <p className="app-muted">加载中…</p> : null}
       {isError ? (
         <div className="app-card app-error">
@@ -56,6 +81,7 @@ export function PlanListPage(): JSX.Element {
           ))}
         </ul>
       ) : null}
+      <ConnectionFooter />
     </AppShell>
   );
 }

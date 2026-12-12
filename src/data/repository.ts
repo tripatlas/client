@@ -5,8 +5,12 @@
  *
  * | 实现 | 触发条件 | 数据来源 |
  * |---|---|---|
- * | `RemoteRepository` | `VITE_API_BASE_URL` 非空 | 平台仓的 HTTP API |
- * | `LocalRepository`  | `VITE_API_BASE_URL` 为空 / 后端不可用 | Dexie（IndexedDB）+ 内置 fixture |
+ * | `RemoteRepository` | 已在登录页连接服务端（远端模式） | 平台仓的 HTTP API |
+ * | `LocalRepository`  | 未连接服务端（本地模式）/ 用户选择跳过 | Dexie（IndexedDB）+ 内置 fixture |
+ *
+ * 【模式是运行时可变的】用户可以在登录页随时换服务端或退回本地模式，
+ * 因此 `getRepository()` 会跟着**连接版本号**重建单例 —— 页面里每次
+ * 调用它都能拿到与当前连接一致的实现。
  *
  * 【边界】仓储层只搬运数据；金额、分摊、结算、阶段、渲染**一律**来自
  * `@tripatlas/shared`，本地模式也不例外（种子账单的份额用共享包的 `splitEqual` 生成）。
@@ -26,7 +30,11 @@ import type {
   PublicSharePayload,
   SessionUser,
 } from '../api/types';
-import { getRuntimeMode, type RuntimeMode } from '../config/env';
+import {
+  getConnectionRevision,
+  getRuntimeMode,
+  type RuntimeMode,
+} from '../config/connection';
 import { ensureSeeded, localDb, type TripAtlasLocalDb } from '../db/local';
 import { getSessionToken, getSessionUserId } from '../state/sessionStore';
 import { getAppSyncEngine } from '../sync/index';
@@ -219,10 +227,19 @@ export class RemoteRepository implements TripRepository {
     if (expenses.length === 0) return;
     try {
       await this.db.transaction('rw', this.db.expenses, async () => {
-        const stale = await this.db.expenses.where('plan_id').equals(planId).primaryKeys();
+        // 只清理**缓存行**：这张表同时存本地自记账，误删等于删用户数据。
+        const existing = await this.db.expenses.where('plan_id').equals(planId).toArray();
+        const stale = existing.filter((row) => row.origin === 'cache').map((row) => row.id);
         if (stale.length > 0) await this.db.expenses.bulkDelete(stale);
         await this.db.expenses.bulkPut(
-          expenses.map((expense) => ({ id: expense.id, plan_id: planId, expense })),
+          expenses.map((expense) => ({
+            id: expense.id,
+            plan_id: planId,
+            expense,
+            // 必须标记来源：这张表同时存放「本地自记」与「服务端缓存」，
+            // 没有这个标记，合并功能会把服务端账单当成待合并数据再创建一遍。
+            origin: 'cache' as const,
+          })),
         );
       });
     } catch {
@@ -328,16 +345,32 @@ export class RemoteRepository implements TripRepository {
 
 /* ── 本地实现 ───────────────────────────────────────────── */
 
+/** 本地演示邮箱（`SessionUser.email` 是可选的，这里单独常量避免默认参数变成 undefined）。 */
+const LOCAL_EMAIL = 'local@tripatlas.dev';
+
 /** 本地演示用户。 */
 const LOCAL_USER: SessionUser = {
   id: 'local-user-owner',
   display_name: '本地演示用户',
-  email: 'local@tripatlas.dev',
+  email: LOCAL_EMAIL,
   platform_role: 'user',
 };
 
 /** 本地模式令牌前缀（明确区分于服务端 Bearer 令牌）。 */
 const LOCAL_TOKEN_PREFIX = 'local-session:';
+
+/**
+ * 构造本地模式会话（**不需要账号密码**）。
+ *
+ * 本地模式是「离线自用」：数据只在设备上，没有可校验的身份主体，
+ * 因此这里直接给一个本地演示身份。真正的身份校验只发生在连接服务端时。
+ *
+ * @param email 可选的展示用邮箱（缺省用本地演示邮箱）
+ * @returns 登录响应（合成令牌 + 本地用户）
+ */
+export function createLocalSession(email: string = LOCAL_EMAIL): LoginResponse {
+  return { token: `${LOCAL_TOKEN_PREFIX}${email}`, user: { ...LOCAL_USER, email } };
+}
 
 /** 走 Dexie 的仓储（本地模式）。 */
 export class LocalRepository implements TripRepository {
@@ -360,7 +393,7 @@ export class LocalRepository implements TripRepository {
     if (password.length < 6) {
       throw new Error('密码至少 6 位');
     }
-    return { token: `${LOCAL_TOKEN_PREFIX}${email}`, user: { ...LOCAL_USER, email } };
+    return createLocalSession(email);
   }
 
   async getMe(): Promise<SessionUser> {
@@ -506,21 +539,33 @@ function toPlanSummary(row: {
 
 let repository: TripRepository | null = null;
 
+/** 当前单例对应的连接版本号（-1 = 尚未创建）。 */
+let repositoryRevision = -1;
+
 /**
  * 获取当前仓储实例（单例）。
  *
- * 模式由 `VITE_API_BASE_URL` 决定：非空 → 远端；空 → 本地。
+ * 模式由**运行时连接配置**决定：已连接服务端 → 远端；否则 → 本地。
+ * 连接发生变化（换服务端 / 退回本地）时自动重建，页面无需感知。
+ *
+ * @returns 仓储实例
  */
 export function getRepository(): TripRepository {
-  if (repository) return repository;
+  const revision = getConnectionRevision();
+  const mode = getRuntimeMode();
+  if (repository && repositoryRevision === revision && repository.mode === mode) {
+    return repository;
+  }
   repository =
-    getRuntimeMode() === 'remote'
+    mode === 'remote'
       ? new RemoteRepository(new ApiClient({ getToken: getSessionToken }))
       : new LocalRepository();
+  repositoryRevision = revision;
   return repository;
 }
 
-/** 重置仓储单例（测试用）。 */
+/** 重置仓储单例（连接切换 / 测试用）。 */
 export function resetRepository(): void {
   repository = null;
+  repositoryRevision = -1;
 }

@@ -32,10 +32,18 @@ function openDb(name = uniqueName()): TripAtlasLocalDb {
 }
 
 /** 造一笔账单行。 */
-function expenseRow(id: string): { id: string; plan_id: string; expense: Expense } {
+function expenseRow(id: string, origin: 'local' | 'cache' = 'cache'): {
+  id: string;
+  plan_id: string;
+  origin: 'local' | 'cache';
+  expense: Expense;
+} {
   return {
     id,
     plan_id: 'p1',
+    // 登出清理只认 `origin === 'cache'`：本地自记账是「以后要合并」的用户数据，
+    // 不能跟着缓存一起删（旧实现 `expenses.clear()` 会把它一起清掉）。
+    origin,
     expense: {
       id,
       occurred_on: '2027-01-20',
@@ -179,15 +187,18 @@ describe('本地库升级', () => {
 });
 
 describe('登出时的本地数据处置', () => {
-  it('清空账单缓存，但保留未同步队列', async () => {
+  it('清空账单缓存，但保留本地自记账与未同步队列', async () => {
     const db = openDb();
     await db.expenses.put(expenseRow('e1'));
+    await db.expenses.put(expenseRow('local-1', 'local'));
     await enqueue(db, { owner_user_id: 'user-a', entity: 'expense', op: 'create', plan_id: 'p1', payload: {} });
 
     await clearExpenseCache(db);
 
     // 缓存是可重建副本 → 清掉，避免换账号后读到上一个账号的账
-    expect(await db.expenses.count()).toBe(0);
+    expect(await db.expenses.get('e1')).toBeUndefined();
+    // 本地自记账是用户数据（等待合并）→ 必须保留
+    expect(await db.expenses.get('local-1')).toBeDefined();
     // 队列是用户输入 → 必须保留，等本人重新登录继续同步
     expect(await db.outbox.count()).toBe(1);
   });

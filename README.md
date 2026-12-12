@@ -73,14 +73,18 @@ npm install
 ### 开发
 
 ```bash
-# .env.local（不入库）
-VITE_API_BASE_URL=http://localhost:8080
-
 npm run dev          # → http://localhost:5174
 ```
 
-**`VITE_API_BASE_URL` 留空 = 本地模式**：不发任何网络请求，数据落 Dexie（IndexedDB）
-+ 内置参考样例，可完全离线使用。
+打开后有两种用法，**都不需要改环境变量**：
+
+| 用法 | 操作 | 数据在哪 |
+|---|---|---|
+| 本地模式 | 登录页点「**跳过，本地使用**」（不需要账号） | 本机 Dexie（IndexedDB）+ 内置参考样例，完全离线 |
+| 连接服务端 | 登录页填**服务端地址**（如 `192.168.1.10:8080`）+ 邮箱密码 | 平台仓的数据库 |
+
+服务端地址在**运行时**输入并保存在本机，换服务端不需要重新打包；
+旧的 `VITE_API_BASE_URL` 已移除，若仍写在 `.env` 里，`npm run build` 会**直接失败**。
 
 ### 常用命令
 
@@ -101,24 +105,34 @@ npm run dev          # → http://localhost:5174
 
 ---
 
-## API base URL（不硬编码端口）
+## 连接服务端（地址运行时输入）
 
 端口由服务端 `PORT` 环境变量决定，**权威默认值是 8080**；容器编排用 `HOST_PORT`
 映射到宿主端口（`${HOST_PORT:-8080}:8080`）。
-客户端**不硬编码**任何端口，统一走 `VITE_API_BASE_URL`；
-**留空或后端未就绪时降级为本地模式**（Dexie 本地库 + 内置参考样例）。
 
-| `VITE_API_BASE_URL` | 模式 | 行为 |
+客户端**不硬编码**任何端口，也**没有构建期地址**：地址在登录页输入，
+落 `localStorage`（`tripatlas.connection`），由 `src/config/connection.ts` 统一校验。
+
+| 输入 | 模式 | 行为 |
 |---|---|---|
-| 留空 | 本地 | Dexie + 内置参考样例，离线可用 |
-| `http://localhost:8080` | 远端（本地后端） | 走平台仓的 API |
+| 不填（点「跳过，本地使用」） | 本地 | Dexie + 内置参考样例，离线可用 |
+| `localhost:8080` / `192.168.1.10:8080` | 远端（本机 / 局域网） | 走平台仓的 API，自动补 `http://` |
 | `https://api.example.dev` | 远端（生产） | 生产 API |
 
-构建期校验：非 `https://` 且主机不是 `localhost / 127.0.0.1` → **构建直接失败**（防误发）。
+输入校验（`normalizeServerUrl`）：自动补协议、去尾斜杠、允许反代子路径；
+拒绝非 `http(s)`、拒绝地址里带账号密码 / `?` / `#`；
+`http://` + 公网主机**允许但告警**（自建服务常见），内网地址不告警。
 
 > 早期文档里出现过 `5178`，那是草稿值；**以 8080 为准**。
-> 若服务端最终用别的端口，只需设服务端的 `PORT` 并同步改 `VITE_API_BASE_URL`，
-> **客户端代码零改动**。详见 [docs/联调指南.md](docs/联调指南.md)。
+> 服务端换端口只需在登录页改地址，**客户端代码零改动**。
+> 详见 [docs/联调指南.md](docs/联调指南.md)。
+
+### 本地数据合并
+
+本地模式记的账不会因为连上服务端就消失，也不会自动乱推：
+登录服务端后，计划列表页顶部会出现「本地还有 N 条账单未合并」卡片 ——
+选目标计划 → 确认**成员映射**（本地成员 id 在服务端不存在，必须映射）→ 合并。
+合并走离线队列（`outbox`），断网也会保留并自动重试。
 
 ---
 
@@ -129,7 +143,7 @@ tripatlas-client/
 ├── package.json                       # 依赖 @tripatlas/shared（file: 或 GitHub Packages）
 ├── package-lock.json
 ├── tsconfig.json                      # TypeScript 严格模式
-├── vite.config.ts                     # base './'（Capacitor）+ VITE_API_BASE_URL 校验 + /api 代理
+├── vite.config.ts                     # base './'（Capacitor）+ 拒绝旧 VITE_API_BASE_URL + /api 代理
 ├── vitest.config.ts
 ├── capacitor.config.ts                # appId com.tripatlas.client；webDir dist；androidScheme https
 ├── index.html
@@ -150,8 +164,8 @@ tripatlas-client/
 │   ├── App.tsx                        # Providers（React Query + Router + ErrorBoundary）
 │   ├── router.tsx                     # 与 Web 端同构的路由表（hash 路由，WebView 兼容）
 │   ├── config/
-│   │   ├── env.ts                     # 唯一的环境变量入口（不硬编码端口）
-│   │   └── apiBaseUrl.ts              # 构建期 URL 合法性校验
+│   │   ├── env.ts                     # 构建期变量入口（只剩高德 Key）
+│   │   └── connection.ts              # ★ 运行时连接配置：地址校验 / 持久化 / 订阅
 │   ├── api/
 │   │   ├── client.ts                  # HTTP 客户端（baseURL 注入 + 统一错误模型）
 │   │   └── types.ts                   # DTO（实体类型直接复用共享包）
@@ -162,6 +176,12 @@ tripatlas-client/
 │   │       └── seed-profile.json      # 演示数据画像（标题 / 年份 / 人数，两端必须一致）
 │   ├── db/local.ts                    # Dexie 本地库 + 种子数据（份额用共享包 splitEqual）
 │   ├── state/sessionStore.ts          # zustand 会话（持久化到 localStorage）
+│   ├── state/useConnection.ts         # 订阅连接变化（useSyncExternalStore）
+│   ├── sync/
+│   │   ├── outbox.ts                  # 离线队列（Dexie，幂等 + 退避）
+│   │   ├── engine.ts                  # 推送 / 拉取（游标按「服务端 + 账号」分区）
+│   │   ├── merge.ts                   # ★ 本地账单合并到服务端（成员映射 + 入队）
+│   │   └── …
 │   ├── lib/
 │   │   ├── tripRender.ts              # 渲染桥：调共享包 renderTripHtml + 作用域隔离 + 运行时激活
 │   │   ├── cssScope.ts                # 渲染器 CSS 作用域隔离（宿主布局层）
@@ -173,6 +193,7 @@ tripatlas-client/
 │   │   └── file.ts                    # 导出（浏览器下载 → 原生分享降级）
 │   ├── components/
 │   │   ├── AppShell.tsx               # 顶栏 + 内容区
+│   │   ├── LocalDataMerge.tsx         # ★ 本地数据合并卡片（远端模式才出现）
 │   │   ├── TripHtmlView.tsx           # 共享包渲染产物的挂载点
 │   │   ├── MapView.tsx                # 地图占位（容器 + 数据清单，不内嵌 SDK）
 │   │   ├── SettlementPanel.tsx        # 结算面板（算法来自共享包 split）
@@ -195,6 +216,9 @@ tripatlas-client/
 │       ├── setup.ts
 │       ├── cross-repo-visual.test.ts  # ★ 跨仓视觉一致性门禁
 │       ├── api-client.test.ts
+│       ├── connection.test.ts         # ★ 地址校验 / 持久化 / 订阅
+│       ├── merge.test.ts              # ★ 本地数据合并
+│       ├── login-page.test.tsx        # ★ 登录页两条路径
 │       ├── local-repository.test.ts
 │       ├── pages.test.tsx
 │       ├── router.test.tsx

@@ -2,77 +2,67 @@
  * API 客户端测试。
  * ---------------------------------------------------------------
  * 重点验证「地址不硬编码」与错误模型：
- * - base URL 只来自 `VITE_API_BASE_URL`；
- * - 留空 → 本地模式，不发请求；
+ * - base URL 来自**运行时连接配置**（登录页输入），不是构建期环境变量；
+ * - 未连接服务端 → 本地模式，不发请求；
+ * - 换了连接后，已构造的客户端会跟着换地址（不需要重建）；
  * - 非 2xx / 网络失败 / 超时 → 统一 `ApiError`。
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiClient, ApiError } from '../api/client';
-import { assertApiBaseUrl } from '../config/apiBaseUrl';
-import { getApiBaseUrl, getRuntimeMode, isRemoteMode } from '../config/env';
+import {
+  CONNECTION_STORAGE_KEY,
+  getApiBaseUrl,
+  getRuntimeMode,
+  isRemoteMode,
+  resetConnectionForTests,
+  setLocalConnection,
+  setRemoteConnection,
+} from '../config/connection';
+import { storage } from '../platform/storage';
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
+/** 清掉连接配置（每个用例从「未连接」开始）。 */
+function resetConnection(): void {
+  storage.removeItem(CONNECTION_STORAGE_KEY);
+  resetConnectionForTests();
+}
 
-describe('环境变量入口', () => {
-  it('留空 → 本地模式', () => {
-    vi.stubEnv('VITE_API_BASE_URL', '');
+beforeEach(resetConnection);
+afterEach(resetConnection);
+
+describe('连接配置（运行时）', () => {
+  it('默认未连接 → 本地模式', () => {
     expect(getApiBaseUrl()).toBe('');
     expect(isRemoteMode()).toBe(false);
     expect(getRuntimeMode()).toBe('local');
   });
 
-  it('配置后 → 远端模式（地址完全来自环境变量）', () => {
-    vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:8080');
+  it('连接服务端后 → 远端模式', () => {
+    setRemoteConnection('http://localhost:8080');
     expect(getApiBaseUrl()).toBe('http://localhost:8080');
     expect(getRuntimeMode()).toBe('remote');
   });
 
-  it('首尾空白会被裁掉', () => {
-    vi.stubEnv('VITE_API_BASE_URL', '  http://localhost:8080  ');
-    expect(getApiBaseUrl()).toBe('http://localhost:8080');
-  });
-});
-
-describe('生产 URL 校验（防误发）', () => {
-  it('留空合法', () => {
-    expect(() => assertApiBaseUrl('', true)).not.toThrow();
-    expect(() => assertApiBaseUrl(undefined, true)).not.toThrow();
-  });
-
-  it('https 合法', () => {
-    expect(() => assertApiBaseUrl('https://api.tripatlas.dev', true)).not.toThrow();
-  });
-
-  it('http + 本机地址合法', () => {
-    expect(() => assertApiBaseUrl('http://localhost:8080', true)).not.toThrow();
-    expect(() => assertApiBaseUrl('http://127.0.0.1:8080', true)).not.toThrow();
-  });
-
-  it('http + 非本机地址在构建期直接失败', () => {
-    expect(() => assertApiBaseUrl('http://api.example.com', true)).toThrow(/拒绝使用非安全 API 地址/);
-  });
-
-  it('非法 URL 直接失败', () => {
-    expect(() => assertApiBaseUrl('not-a-url', true)).toThrow(/不是合法 URL/);
+  it('退回本地模式会清空地址', () => {
+    setRemoteConnection('https://api.example.com');
+    setLocalConnection();
+    expect(getApiBaseUrl()).toBe('');
+    expect(getRuntimeMode()).toBe('local');
   });
 });
 
 describe('ApiClient', () => {
-  it('未配置 base URL 时不发请求，直接抛本地模式错误', async () => {
-    vi.stubEnv('VITE_API_BASE_URL', '');
+  it('未连接服务端时不发请求，直接抛本地模式错误', async () => {
     const fetchImpl = vi.fn();
     const client = new ApiClient({ fetchImpl: fetchImpl as unknown as typeof fetch });
 
     expect(client.isConfigured).toBe(false);
-    await expect(client.listPlans()).rejects.toBeInstanceOf(ApiError);
+    await expect(client.listPlans()).rejects.toMatchObject({ code: 'LOCAL_MODE' });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
-  it('base URL 来自环境变量并正确拼接路径', async () => {
-    vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:8080');
+  it('base URL 来自连接配置并正确拼接路径', async () => {
+    setRemoteConnection('http://localhost:8080');
     const fetchImpl = vi.fn().mockResolvedValue(
       new Response(JSON.stringify([{ id: 'p1', name: '计划' }]), {
         status: 200,
@@ -90,10 +80,35 @@ describe('ApiClient', () => {
     expect(plans).toEqual([{ id: 'p1', name: '计划' }]);
   });
 
+  it('换服务端后，已构造的客户端立刻指向新地址', async () => {
+    setRemoteConnection('http://localhost:8080');
+    const fetchImpl = vi.fn().mockResolvedValue(new Response('[]', { status: 200 }));
+    const client = new ApiClient({ fetchImpl: fetchImpl as unknown as typeof fetch });
+
+    setRemoteConnection('https://api.example.com');
+    await client.listPlans();
+
+    const [url] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://api.example.com/api/plans');
+  });
+
+  it('显式 baseUrl 优先于连接配置（登录前的一次性探测）', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(new Response('{"ok":true}', { status: 200 }));
+    const client = new ApiClient({
+      baseUrl: 'http://192.168.1.10:8080',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    await client.health();
+
+    const [url] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://192.168.1.10:8080/api/health');
+  });
+
   it('带令牌时注入 Authorization 头', async () => {
-    vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:8080');
     const fetchImpl = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
     const client = new ApiClient({
+      baseUrl: 'http://localhost:8080',
       fetchImpl: fetchImpl as unknown as typeof fetch,
       getToken: () => 'token-123',
     });
@@ -105,9 +120,9 @@ describe('ApiClient', () => {
   });
 
   it('匿名接口不携带令牌（分享页）', async () => {
-    vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:8080');
     const fetchImpl = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
     const client = new ApiClient({
+      baseUrl: 'http://localhost:8080',
       fetchImpl: fetchImpl as unknown as typeof fetch,
       getToken: () => 'token-123',
     });
@@ -120,11 +135,13 @@ describe('ApiClient', () => {
   });
 
   it('非 2xx → ApiError（带状态码与业务错误码）', async () => {
-    vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:8080');
     const fetchImpl = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ code: 'FORBIDDEN', message: '无权访问' }), { status: 403 }),
     );
-    const client = new ApiClient({ fetchImpl: fetchImpl as unknown as typeof fetch });
+    const client = new ApiClient({
+      baseUrl: 'http://localhost:8080',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
 
     await expect(client.listPlans()).rejects.toMatchObject({
       status: 403,
@@ -134,9 +151,11 @@ describe('ApiClient', () => {
   });
 
   it('网络失败 → ApiError（status = 0，isNetworkError）', async () => {
-    vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:8080');
     const fetchImpl = vi.fn().mockRejectedValue(new Error('ECONNREFUSED'));
-    const client = new ApiClient({ fetchImpl: fetchImpl as unknown as typeof fetch });
+    const client = new ApiClient({
+      baseUrl: 'http://localhost:8080',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
 
     try {
       await client.listPlans();
@@ -149,7 +168,6 @@ describe('ApiClient', () => {
   });
 
   it('超时 → ApiError（code = TIMEOUT）', async () => {
-    vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:8080');
     const fetchImpl = vi.fn().mockImplementation(
       (_url: string, init: RequestInit) =>
         new Promise((_resolve, reject) => {
@@ -161,6 +179,7 @@ describe('ApiClient', () => {
         }),
     );
     const client = new ApiClient({
+      baseUrl: 'http://localhost:8080',
       fetchImpl: fetchImpl as unknown as typeof fetch,
       timeoutMs: 10,
     });
@@ -169,13 +188,15 @@ describe('ApiClient', () => {
   });
 
   it('登录走 POST /api/auth/login', async () => {
-    vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:8080');
     const fetchImpl = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ token: 't', user: { id: 'u', display_name: '我' } }), {
         status: 200,
       }),
     );
-    const client = new ApiClient({ fetchImpl: fetchImpl as unknown as typeof fetch });
+    const client = new ApiClient({
+      baseUrl: 'http://localhost:8080',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
 
     const session = await client.login('a@b.com', 'secret');
 

@@ -7,8 +7,8 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
-import { getRuntimeMode } from '../config/env';
 import { getDeviceInfo } from '../platform/device';
+import { useConnection } from '../state/useConnection';
 import { SyncBadge } from './SyncBadge';
 
 interface AppShellProps {
@@ -24,10 +24,14 @@ interface AppShellProps {
 
 /** 应用外壳。 */
 export function AppShell({ title, actions, backTo, children }: AppShellProps): JSX.Element {
-  const mode = getRuntimeMode();
+  const connection = useConnection();
   const device = getDeviceInfo();
-  const badge = mode === 'local' ? '本地模式' : '已连接';
+  const badge = connection.mode === 'local' ? '本地模式' : '已连接';
   const platform = device.native ? ` · ${device.platform}` : '';
+  const badgeTitle =
+    connection.mode === 'local'
+      ? '数据保存在本机，未连接服务端'
+      : `服务端：${connection.base_url}`;
 
   return (
     <div className="app-shell">
@@ -49,7 +53,7 @@ export function AppShell({ title, actions, backTo, children }: AppShellProps): J
         ) : null}
         <div className="app-header__title">{title}</div>
         <SyncBadge />
-        <span className="app-header__badge">
+        <span className="app-header__badge" title={badgeTitle}>
           {badge}
           {platform}
         </span>

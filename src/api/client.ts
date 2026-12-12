@@ -1,9 +1,10 @@
 /**
  * API 客户端（本仓库唯一的网络出口）。
  * ---------------------------------------------------------------
- * 【铁律 1：地址不硬编码】base URL 一律来自 `VITE_API_BASE_URL`
- *   （见 `src/config/env.ts`）。留空 → 本地模式，不发任何网络请求。
- *   本文件里**没有任何端口字面量**。
+ * 【铁律 1：地址不硬编码】base URL 一律来自**运行时连接配置**
+ *   （见 `src/config/connection.ts`，由登录页输入并持久化）。
+ *   未连接服务端 → 本地模式，不发任何网络请求。
+ *   本文件里**没有任何端口字面量**，也**没有默认地址**。
  *
  * 【铁律 2：只做注入与传输】金额、分摊、结算、阶段、渲染**全部**来自
  *   `@tripatlas/shared`；本文件不计算任何业务量。
@@ -14,7 +15,7 @@
 import type { Expense, Member, ShareLink, TripData } from '@tripatlas/shared/types';
 import type { ImportIssue } from '@tripatlas/shared/parser';
 
-import { getApiBaseUrl } from '../config/env';
+import { getApiBaseUrl } from '../config/connection';
 import type { SyncMutation, SyncPullResponse, SyncPushResponse } from '../sync/types';
 import type {
   CreateShareLinkInput,
@@ -70,7 +71,12 @@ export class ApiError extends Error {
 
 /** 客户端构造选项。 */
 export interface ApiClientOptions {
-  /** base URL；缺省读 `VITE_API_BASE_URL`。 */
+  /**
+   * 固定的 base URL（测试 / 登录前的一次性探测用）。
+   *
+   * 缺省时**每次请求都重新读取**运行时连接配置 —— 这样用户在设置里
+   * 换了服务端，已构造的客户端立刻跟着换，不需要重建。
+   */
   baseUrl?: string;
   /** fetch 实现（测试注入）。 */
   fetchImpl?: typeof fetch;
@@ -121,19 +127,28 @@ function readErrorPayload(payload: unknown): {
  * 轻量 HTTP 客户端。
  */
 export class ApiClient {
-  /** base URL（不含尾部斜杠；为空表示本地模式）。 */
-  readonly baseUrl: string;
   /** 请求超时（毫秒）。 */
   readonly timeoutMs: number;
 
   private readonly fetchImpl: typeof fetch;
   private readonly getToken: () => string | null;
+  /** base URL 解析器（固定值或运行时读取）。 */
+  private readonly resolveBaseUrl: () => string;
 
   constructor(options: ApiClientOptions = {}) {
-    this.baseUrl = (options.baseUrl ?? getApiBaseUrl()).replace(/\/+$/, '');
+    const fixedBaseUrl = options.baseUrl;
+    this.resolveBaseUrl =
+      fixedBaseUrl === undefined
+        ? () => getApiBaseUrl().replace(/\/+$/, '')
+        : () => fixedBaseUrl.replace(/\/+$/, '');
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.fetchImpl = options.fetchImpl ?? ((...args) => globalThis.fetch(...args));
     this.getToken = options.getToken ?? (() => null);
+  }
+
+  /** base URL（不含尾部斜杠；为空表示本地模式）。 */
+  get baseUrl(): string {
+    return this.resolveBaseUrl();
   }
 
   /** 是否配置了远端地址（未配置 = 本地模式）。 */
@@ -151,7 +166,7 @@ export class ApiClient {
    */
   async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
     if (!this.isConfigured) {
-      throw new ApiError(0, 'LOCAL_MODE', '未配置 VITE_API_BASE_URL，当前处于本地模式');
+      throw new ApiError(0, 'LOCAL_MODE', '尚未连接服务端，当前处于本地模式');
     }
 
     const method = options.method ?? 'GET';
@@ -206,6 +221,21 @@ export class ApiClient {
   }
 
   /* ── 认证 ─────────────────────────────────────────────── */
+
+  /**
+   * 健康检查（登录前的「测试连接」用）。
+   *
+   * 匿名接口，超时压到 5s：这一步是给人反馈「这个地址通不通」，
+   * 等 15s 才报错对输入体验太差。
+   *
+   * @returns 服务端健康信息
+   */
+  async health(): Promise<{ ok: boolean; version?: string }> {
+    return this.request<{ ok: boolean; version?: string }>('/api/health', {
+      token: null,
+      timeoutMs: 5_000,
+    });
+  }
 
   /** 登录（邮箱 + 密码）。 */
   async login(email: string, password: string): Promise<LoginResponse> {

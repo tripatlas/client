@@ -12,7 +12,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { TripAtlasLocalDb } from '../db/local';
-import { SyncEngine, type SyncTransport } from '../sync/engine';
+import { SyncEngine, cursorKeyFor, type SyncTransport } from '../sync/engine';
 import { enqueue, listRows } from '../sync/outbox';
 import type { SyncMutation, SyncPushResponse } from '../sync/types';
 import { expenseFromOutboxRow, isPendingExpenseId, pendingExpenseId } from '../sync/overlay';
@@ -311,7 +311,9 @@ describe('同步引擎 pull', () => {
 
     const changes = await new SyncEngine({ db, transport, getOwnerUserId: () => OWNER }).pull('p1');
     expect(changes).toHaveLength(1);
-    expect(window.localStorage.getItem('tripatlas.sync.cursor:' + OWNER)).toBe('2026-12-12T01:00:00.000Z');
+    // 游标键 = 前缀 + **服务端作用域** + 用户 id（换服务端不会串游标），
+    // 因此这里用 `cursorKeyFor` 而不是硬拼字符串。
+    expect(window.localStorage.getItem(cursorKeyFor(OWNER))).toBe('2026-12-12T01:00:00.000Z');
   });
 
   it('拉取失败不抛异常，只记状态', async () => {

@@ -10,7 +10,7 @@
  *   但会因归属不符而被挂起，等本人重新登录再继续）。
  */
 import { ApiClient } from '../api/client';
-import { isRemoteMode } from '../config/env';
+import { isRemoteMode } from '../config/connection';
 import { localDb, type TripAtlasLocalDb } from '../db/local';
 import { getSessionToken, getSessionUserId, onSignOut } from '../state/sessionStore';
 import { getSyncEngine, SyncEngine } from './engine';
@@ -19,7 +19,7 @@ import { createHttpTransport } from './transport';
 /**
  * 取应用级同步引擎（单例）。
  *
- * 本地模式（未配置 `VITE_API_BASE_URL`）下也返回一个引擎实例，但调用方
+ * 本地模式（未连接服务端）下也返回一个引擎实例，但调用方
  * （`useSyncStatus` / 仓储层）会用 {@link isRemoteMode} 短路，不会真的发请求。
  *
  * @returns 引擎实例
@@ -36,15 +36,17 @@ export function getAppSyncEngine(): SyncEngine {
 }
 
 /**
- * 清空本地账单缓存（**只清缓存，不清队列**）。
+ * 清空本地账单缓存（**只清缓存**：不清队列、不清本地自记账）。
  *
  * 缓存是服务端数据的可重建副本，清掉不丢信息；队列里是尚未上传的用户输入，
- * 清掉就真丢了 —— 因此两者必须区别对待。
- *
+ * 清掉就真丢了；**本地模式下记的账**同样不能清 —— 它是「以后登录再合并」
+ * 的承诺，清掉等于静默删除用户数据。
  */
 export async function clearExpenseCache(db: TripAtlasLocalDb = localDb): Promise<void> {
   try {
-    await db.expenses.clear();
+    const rows = await db.expenses.toArray();
+    const stale = rows.filter((row) => row.origin === 'cache').map((row) => row.id);
+    if (stale.length > 0) await db.expenses.bulkDelete(stale);
   } catch {
     // IndexedDB 不可用（隐私模式等）时无需清理
   }

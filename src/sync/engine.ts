@@ -19,6 +19,7 @@
  * {@link FlushSummary} + 状态广播，由 UI 展示。
  */
 import type { TripAtlasLocalDb } from '../db/local';
+import { getConnectionScope } from '../config/connection';
 import { storage } from '../platform/storage';
 import {
   countByState,
@@ -42,24 +43,37 @@ import {
 /**
  * pull 游标的持久化键**前缀**。
  *
- * 实际键是 `tripatlas.sync.cursor:<userId>` —— 游标是「我拉到哪了」的状态，
- * 天然属于某个账号。共用一个键会让 B 登录后继承 A 的游标，从而**静默漏拉**
- * A 之后、B 之前发生的全部变更。
+ * 实际键是 `tripatlas.sync.cursor:<scope>:<userId>` —— 游标有两重归属：
+ * 1. **账号**：「我拉到哪了」天然属于某个账号。共用一个键会让 B 登录后
+ *    继承 A 的游标，从而**静默漏拉** A 之后、B 之前发生的全部变更。
+ * 2. **服务端**：同一台设备先后连两个服务端时，两个库的游标互不可比，
+ *    共用键会让第二个服务端的历史变更被跳过。
  */
 export const SYNC_CURSOR_KEY = 'tripatlas.sync.cursor';
 
 /**
- * 拼接某用户的游标键。
+ * 拼接某用户在某服务端上的游标键。
  *
  * @param ownerUserId 用户 id
+ * @param scope 服务端作用域（缺省取当前连接）
  * @returns localStorage 键
  */
-export function cursorKeyFor(ownerUserId: string): string {
-  return `${SYNC_CURSOR_KEY}:${ownerUserId}`;
+export function cursorKeyFor(ownerUserId: string, scope: string = getConnectionScope()): string {
+  return `${SYNC_CURSOR_KEY}:${scope}:${ownerUserId}`;
 }
 
-/** 最近一次成功同步时间的持久化键。 */
+/** 最近一次成功同步时间的持久化键（**前缀**）。 */
 export const SYNC_LAST_AT_KEY = 'tripatlas.sync.last_at';
+
+/**
+ * 拼接最近一次成功同步时间的键。
+ *
+ * @param scope 服务端作用域（缺省取当前连接）
+ * @returns localStorage 键
+ */
+export function lastSyncedAtKeyFor(scope: string = getConnectionScope()): string {
+  return `${SYNC_LAST_AT_KEY}:${scope}`;
+}
 
 /**
  * 传输层（把网络细节挡在引擎之外，便于测试注入）。
@@ -161,7 +175,7 @@ export class SyncEngine {
       failed: counts.failed,
       syncing: this.syncing,
       last_error: this.lastError,
-      last_synced_at: owner ? storage.getItem(SYNC_LAST_AT_KEY) : null,
+      last_synced_at: owner ? storage.getItem(lastSyncedAtKeyFor()) : null,
       cursor: owner ? storage.getItem(cursorKeyFor(owner)) : null,
     };
   }
@@ -192,7 +206,7 @@ export class SyncEngine {
     try {
       const response = await this.transport.pullSync(since, planId);
       storage.setItem(cursorKeyFor(owner), response.server_cursor);
-      storage.setItem(SYNC_LAST_AT_KEY, this.now().toISOString());
+      storage.setItem(lastSyncedAtKeyFor(), this.now().toISOString());
       this.lastError = null;
       await this.emit();
       return response.changes;
@@ -286,7 +300,7 @@ export class SyncEngine {
       // 早先这里把 push 的游标写进 pull 游标键，于是每次本地记账都会把游标推到
       // 「现在」—— 这期间**别人**产生的变更会被永久跳过（共享计划下必现）。
       // pull 游标只由 `pull()` 写。
-      if (summary.applied > 0) storage.setItem(SYNC_LAST_AT_KEY, this.now().toISOString());
+      if (summary.applied > 0) storage.setItem(lastSyncedAtKeyFor(), this.now().toISOString());
       this.lastError = summary.failed > 0 || summary.conflicts > 0 ? '部分变更未同步成功，请查看队列' : null;
     } catch (error) {
       // 网络 / 鉴权层失败：整批保留并统一退避

@@ -13,17 +13,46 @@ import { formatYuan } from '@tripatlas/shared/money';
 
 import { AppShell } from '../components/AppShell';
 import { TripHtmlView } from '../components/TripHtmlView';
-import { getRepository } from '../data/repository';
+import {
+  normalizeServerUrl,
+  setRemoteConnection,
+} from '../config/connection';
+import { getRepository, resetRepository } from '../data/repository';
+import { queryClient } from '../state/queryClient';
+import { useConnection } from '../state/useConnection';
 
 /** 分享页。 */
 export function SharePage(): JSX.Element {
   const { token = '' } = useParams();
   const [searchParams] = useSearchParams();
+  const connection = useConnection();
   const repository = getRepository();
 
   const locked = searchParams.get('locked') === '1';
   const [password, setPassword] = useState('');
   const [unlocked, setUnlocked] = useState(!locked);
+  const [serverUrl, setServerUrl] = useState(connection.base_url);
+  const [connectError, setConnectError] = useState<string | null>(null);
+
+  /**
+   * 分享链接可能来自某个服务端，而本机还没连过它。
+   *
+   * 【为什么需要这一步】地址改为运行时输入后，一个**全新安装**的客户端默认
+   * 是本地模式；此时点开别人发来的分享链接，本地库里当然找不到这个 token。
+   * 让用户就地填服务端地址，比报「分享链接不存在」有用得多。
+   */
+  const handleConnect = (): void => {
+    setConnectError(null);
+    const checked = normalizeServerUrl(serverUrl);
+    if (!checked.ok) {
+      setConnectError(checked.error);
+      return;
+    }
+    setRemoteConnection(checked.url);
+    resetRepository();
+    // 清掉本地模式下「找不到分享」的失败结果，让查询按新数据源重跑
+    queryClient.clear();
+  };
 
   const { data, isPending, isError, error, refetch } = useQuery({
     queryKey: ['share', token, unlocked ? password : ''],
@@ -62,12 +91,43 @@ export function SharePage(): JSX.Element {
     <AppShell title={data?.plan_public.name ?? '分享行程'}>
       {isPending ? <p className="app-muted">加载中…</p> : null}
       {isError ? (
-        <div className="app-card app-error">
-          <p>{(error as Error).message}</p>
-          <button type="button" className="app-button" onClick={() => void refetch()}>
-            重试
-          </button>
-        </div>
+        connection.mode === 'local' ? (
+          <div className="app-card">
+            <h2 className="app-card__title">这条分享链接来自服务端</h2>
+            <p className="app-muted">
+              当前是本地模式（数据只存在这台设备上）。填写分享链接所属的服务端地址即可查看。
+            </p>
+            <label className="app-field">
+              <span className="app-field__label">服务端地址</span>
+              <input
+                className="app-input"
+                type="url"
+                inputMode="url"
+                autoComplete="url"
+                autoCapitalize="none"
+                spellCheck={false}
+                placeholder="192.168.1.10:8080"
+                value={serverUrl}
+                onChange={(event) => setServerUrl(event.target.value)}
+              />
+            </label>
+            {connectError ? (
+              <p className="app-muted" style={{ color: '#b91c1c' }} role="alert">
+                {connectError}
+              </p>
+            ) : null}
+            <button type="button" className="app-button app-button--block" onClick={handleConnect}>
+              连接并查看
+            </button>
+          </div>
+        ) : (
+          <div className="app-card app-error">
+            <p>{(error as Error).message}</p>
+            <button type="button" className="app-button" onClick={() => void refetch()}>
+              重试
+            </button>
+          </div>
+        )
       ) : null}
 
       {data ? (

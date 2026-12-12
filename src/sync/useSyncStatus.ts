@@ -11,7 +11,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { isRemoteMode } from '../config/env';
+import { useConnection } from '../state/useConnection';
 import { getAppSyncEngine } from './index';
 import type { SyncEngine } from './engine';
 import { EMPTY_SYNC_STATUS, type SyncStatus } from './types';
@@ -35,7 +35,10 @@ export interface SyncStatusView extends SyncStatus {
  * @returns 状态 + 操作
  */
 export function useSyncStatus(): SyncStatusView {
-  const enabled = isRemoteMode();
+  const connection = useConnection();
+  // 订阅连接变化：用户从本地模式切到服务端（或反之）时，
+  // 徽标与轮询必须跟着启停，否则「已连接」了却永远不推送。
+  const enabled = connection.mode === 'remote';
   const [status, setStatus] = useState<SyncStatus>(EMPTY_SYNC_STATUS);
   const engineRef = useRef<SyncEngine | null>(null);
 
