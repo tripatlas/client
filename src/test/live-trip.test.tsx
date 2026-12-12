@@ -61,7 +61,7 @@ describe('行程执行页', () => {
     await seedTestData(localDb);
     mockPlan = {
       id: SEED_PLAN_ID,
-      name: '参考行程',
+      name: '合成样例',
       destinations: [],
       itinerary: buildSeedTrip(),
     };

@@ -132,8 +132,8 @@ describe('本地模式 · 测试夹具数据', () => {
   it('迁移结果的年份被钉死（不随系统时间漂移）', async () => {
     const { repo } = await newRepo();
     const trip = await repo.getItinerary(SEED_PLAN_ID);
-    expect(trip.meta.date_from).toBe('2027-02-05');
-    expect(trip.meta.date_to).toBe('2027-02-13');
+    expect(trip.meta.date_from).toBe('2031-05-01');
+    expect(trip.meta.date_to).toBe('2031-05-09');
   });
 
   it('夹具行程可被共享包渲染器渲染（非空产物）', async () => {

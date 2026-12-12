@@ -31,10 +31,10 @@ import fixtureJson from '../data/fixtures/reference-sample.json';
 import seedProfile from '../data/fixtures/seed-profile.json';
 
 /** 参考 fixture 的 sha256（与平台仓的同名文件一致，由跨仓对拍脚本校验）。 */
-const FIXTURE_SHA256 = '4d78deb86bfeda33660249ab2e95f3a5d5674064f74af66a7348488e23358745';
+const FIXTURE_SHA256 = 'c45180755b21ad6a333260b686a1238db0c2f59c6166e73198ae5e1cb572659e';
 
 /** 基线快照的 sha256。 */
-const BASELINE_SHA256 = 'e769a213bbedc2fb3f3e1fb4622e429c0c31fd03ae3468d8eca1e4aed930fb4b';
+const BASELINE_SHA256 = 'ef7bdd291e9012c10006b6eeda63b63f7225608c6b19952390fc785facf7ad31';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -121,8 +121,8 @@ describe('跨仓视觉一致性门禁', () => {
     const year = String(seedProfile.year);
     expect(trip.meta.date_from.startsWith(year)).toBe(true);
     expect(trip.meta.date_to.startsWith(year)).toBe(true);
-    expect(trip.meta.date_from).toBe('2027-02-05');
-    expect(trip.meta.date_to).toBe('2027-02-13');
+    expect(trip.meta.date_from).toBe('2031-05-01');
+    expect(trip.meta.date_to).toBe('2031-05-09');
   });
 
   it('本地测试夹具与基线使用的是同一份参考数据', () => {
