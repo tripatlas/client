@@ -1,0 +1,303 @@
+/**
+ * API 客户端（本仓库唯一的网络出口）。
+ * ---------------------------------------------------------------
+ * 【铁律 1：地址不硬编码】base URL 一律来自 `VITE_API_BASE_URL`
+ *   （见 `src/config/env.ts`）。留空 → 本地模式，不发任何网络请求。
+ *   本文件里**没有任何端口字面量**。
+ *
+ * 【铁律 2：只做注入与传输】金额、分摊、结算、阶段、渲染**全部**来自
+ *   `@tripatlas/shared`；本文件不计算任何业务量。
+ *
+ * 【错误模型】非 2xx 统一抛 `ApiError`（带 `status` / `code` / `details`），
+ *   页面据此区分「未登录 401」「无权限 403」「未找到 404」「服务端 5xx」。
+ */
+import type { Expense, Member, ShareLink, TripData } from '@tripatlas/shared/types';
+import type { ImportIssue } from '@tripatlas/shared/parser';
+
+import { getApiBaseUrl } from '../config/env';
+import type {
+  CreateShareLinkInput,
+  ImportRequestInput,
+  ImportResult,
+  LoginResponse,
+  PlanDetail,
+  PlanSummary,
+  PublicSharePayload,
+  SessionUser,
+} from './types';
+
+/** 默认超时（毫秒）。 */
+const DEFAULT_TIMEOUT_MS = 15000;
+
+/** API 错误。 */
+export class ApiError extends Error {
+  /** HTTP 状态码（0 = 网络层失败）。 */
+  readonly status: number;
+  /** 业务错误码（服务端 `code` 字段；缺省用 HTTP 状态文本）。 */
+  readonly code: string;
+  /** 附加信息（服务端 `details` / 原始响应体）。 */
+  readonly details?: unknown;
+
+  constructor(status: number, code: string, message: string, details?: unknown) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+
+  /** 是否为「未登录 / 会话过期」。 */
+  get isUnauthorized(): boolean {
+    return this.status === 401;
+  }
+
+  /** 是否为「无权限」。 */
+  get isForbidden(): boolean {
+    return this.status === 403;
+  }
+
+  /** 是否为「资源不存在」。 */
+  get isNotFound(): boolean {
+    return this.status === 404;
+  }
+
+  /** 是否为网络层失败（后端未就绪 / 断网）。 */
+  get isNetworkError(): boolean {
+    return this.status === 0;
+  }
+}
+
+/** 客户端构造选项。 */
+export interface ApiClientOptions {
+  /** base URL；缺省读 `VITE_API_BASE_URL`。 */
+  baseUrl?: string;
+  /** fetch 实现（测试注入）。 */
+  fetchImpl?: typeof fetch;
+  /** 超时毫秒。 */
+  timeoutMs?: number;
+  /** 取当前令牌（用于 `Authorization` 头）。 */
+  getToken?: () => string | null;
+}
+
+/** 请求级选项。 */
+export interface RequestOptions {
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  /** JSON 请求体。 */
+  json?: unknown;
+  /** 附加请求头。 */
+  headers?: Record<string, string>;
+  /** 覆盖超时。 */
+  timeoutMs?: number;
+  /** 覆盖令牌（分享页等匿名场景用不到）。 */
+  token?: string | null;
+}
+
+/** 归一化服务端的错误响应体。 */
+function readErrorPayload(payload: unknown): {
+  code: string;
+  message: string;
+  details?: unknown;
+} {
+  if (payload && typeof payload === 'object') {
+    const record = payload as Record<string, unknown>;
+    const code = typeof record.code === 'string' ? record.code : '';
+    const message =
+      typeof record.message === 'string'
+        ? record.message
+        : typeof record.error === 'string'
+          ? record.error
+          : '';
+    return {
+      code,
+      message,
+      details: record.details ?? record.errors ?? undefined,
+    };
+  }
+  return { code: '', message: '', details: undefined };
+}
+
+/**
+ * 轻量 HTTP 客户端。
+ */
+export class ApiClient {
+  /** base URL（不含尾部斜杠；为空表示本地模式）。 */
+  readonly baseUrl: string;
+  /** 请求超时（毫秒）。 */
+  readonly timeoutMs: number;
+
+  private readonly fetchImpl: typeof fetch;
+  private readonly getToken: () => string | null;
+
+  constructor(options: ApiClientOptions = {}) {
+    this.baseUrl = (options.baseUrl ?? getApiBaseUrl()).replace(/\/+$/, '');
+    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.fetchImpl = options.fetchImpl ?? ((...args) => globalThis.fetch(...args));
+    this.getToken = options.getToken ?? (() => null);
+  }
+
+  /** 是否配置了远端地址（未配置 = 本地模式）。 */
+  get isConfigured(): boolean {
+    return this.baseUrl !== '';
+  }
+
+  /**
+   * 发起请求并解析 JSON 响应。
+   *
+   * @param path 接口路径（以 `/` 开头，如 `/api/plans`）
+   * @param options 请求选项
+   * @returns 响应体（JSON）
+   * @throws {ApiError} 网络失败、超时或非 2xx
+   */
+  async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+    if (!this.isConfigured) {
+      throw new ApiError(0, 'LOCAL_MODE', '未配置 VITE_API_BASE_URL，当前处于本地模式');
+    }
+
+    const method = options.method ?? 'GET';
+    const headers: Record<string, string> = { Accept: 'application/json', ...options.headers };
+    const token = options.token === undefined ? this.getToken() : options.token;
+    if (token) headers.Authorization = `Bearer ${token}`;
+
+    let body: string | undefined;
+    if (options.json !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      body = JSON.stringify(options.json);
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? this.timeoutMs);
+
+    let response: Response;
+    try {
+      response = await this.fetchImpl(`${this.baseUrl}${path}`, {
+        method,
+        headers,
+        body,
+        signal: controller.signal,
+      });
+    } catch (error) {
+      const aborted = error instanceof Error && error.name === 'AbortError';
+      throw new ApiError(
+        0,
+        aborted ? 'TIMEOUT' : 'NETWORK_ERROR',
+        aborted
+          ? `请求超时（${options.timeoutMs ?? this.timeoutMs}ms）：${path}`
+          : `无法连接后端（${this.baseUrl}）：${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      clearTimeout(timeout);
+    }
+
+    const text = await response.text();
+    const payload = parseJsonSafely(text);
+
+    if (!response.ok) {
+      const { code, message, details } = readErrorPayload(payload);
+      throw new ApiError(
+        response.status,
+        code || `HTTP_${response.status}`,
+        message || `请求失败（HTTP ${response.status}）：${path}`,
+        details,
+      );
+    }
+
+    return payload as T;
+  }
+
+  /* ── 认证 ─────────────────────────────────────────────── */
+
+  /** 登录（邮箱 + 密码）。 */
+  async login(email: string, password: string): Promise<LoginResponse> {
+    return this.request<LoginResponse>('/api/auth/login', {
+      method: 'POST',
+      json: { email, password },
+      token: null,
+    });
+  }
+
+  /** 读取当前用户（用于校验会话是否仍有效）。 */
+  async getMe(token?: string | null): Promise<SessionUser> {
+    return this.request<SessionUser>('/api/me', { token });
+  }
+
+  /* ── 计划 ─────────────────────────────────────────────── */
+
+  /** 我的计划列表。 */
+  async listPlans(): Promise<PlanSummary[]> {
+    const payload = await this.request<PlanSummary[] | { plans: PlanSummary[] }>('/api/plans');
+    return Array.isArray(payload) ? payload : (payload.plans ?? []);
+  }
+
+  /** 计划详情（含最新行程版本）。 */
+  async getPlan(planId: string): Promise<PlanDetail> {
+    return this.request<PlanDetail>(`/api/plans/${encodeURIComponent(planId)}`);
+  }
+
+  /** 计划最新版本的行程数据。 */
+  async getItinerary(planId: string): Promise<TripData> {
+    const payload = await this.request<{ itinerary: TripData } | TripData>(
+      `/api/plans/${encodeURIComponent(planId)}/itinerary`,
+    );
+    return (payload as { itinerary?: TripData }).itinerary ?? (payload as TripData);
+  }
+
+  /** 导入新版本行程（只提交行程域）。 */
+  async importItinerary(planId: string, input: ImportRequestInput): Promise<ImportResult> {
+    const payload = await this.request<ImportResult & { issues?: ImportIssue[] }>(
+      `/api/plans/${encodeURIComponent(planId)}/itinerary/versions`,
+      { method: 'POST', json: input },
+    );
+    return { version_id: payload.version_id, issues: payload.issues ?? [] };
+  }
+
+  /* ── 记账域 ───────────────────────────────────────────── */
+
+  /** 成员列表。 */
+  async listMembers(planId: string): Promise<Member[]> {
+    const payload = await this.request<Member[] | { members: Member[] }>(
+      `/api/plans/${encodeURIComponent(planId)}/members`,
+    );
+    return Array.isArray(payload) ? payload : (payload.members ?? []);
+  }
+
+  /** 账单列表。 */
+  async listExpenses(planId: string): Promise<Expense[]> {
+    const payload = await this.request<Expense[] | { expenses: Expense[] }>(
+      `/api/plans/${encodeURIComponent(planId)}/expenses`,
+    );
+    return Array.isArray(payload) ? payload : (payload.expenses ?? []);
+  }
+
+  /* ── 分享 ─────────────────────────────────────────────── */
+
+  /** 创建分享链接。 */
+  async createShareLink(planId: string, input: CreateShareLinkInput): Promise<ShareLink> {
+    return this.request<ShareLink>(`/api/plans/${encodeURIComponent(planId)}/share-links`, {
+      method: 'POST',
+      json: input,
+    });
+  }
+
+  /** 读取分享页数据（匿名接口，不带令牌）。 */
+  async getPublicShare(token: string, password?: string): Promise<PublicSharePayload> {
+    const query = password ? `?password=${encodeURIComponent(password)}` : '';
+    return this.request<PublicSharePayload>(
+      `/api/public/plans/${encodeURIComponent(token)}${query}`,
+      { token: null },
+    );
+  }
+}
+
+/**
+ * 宽松解析 JSON：非 JSON 返回原始文本。
+ *
+ * @param text 响应文本
+ */
+function parseJsonSafely(text: string): unknown {
+  if (text === '') return null;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
+}
