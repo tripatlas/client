@@ -5,6 +5,36 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+
+    # ────────────────────────────────────────────────────────────────
+    # 版本更新策略：只允许「次版本 + 补丁」，**不允许跨大版本**
+    # ────────────────────────────────────────────────────────────────
+    # 本仓的技术栈是**刻意钉住**的（Capacitor 8 + React 18 + Vite 5 +
+    # TanStack Query 5 + zustand 4）。跨大版本的升级不是「点一下合并」的事：
+    #   · Capacitor 8 → 9 会连带要求重跑 `cap sync`、重新生成 Android 工程，
+    #     并重新核对 Gradle / JDK toolchain（21）；
+    #   · React 18 → 19 会改变渲染与类型行为；
+    #   · Vite 5 → 8、TypeScript 5 → 7 会改构建与类型检查的严格度。
+    # 这些升级应当由人显式发起、走完整验证，而不是每周自动开一个 PR。
+    # 需要升大版本时，先手工改 package.json 并跑通 CI，再把 Dependabot
+    # 的限制临时放开。
+    version-update: semver-minor
+
+    ignore:
+      # ──────────────────────────────────────────────────────────────
+      # @tripatlas/shared 是**我们自己发布的**私有包（GitHub Packages，
+      # restricted）。必须排除，原因有两条：
+      #   ① 技术上：Dependabot 无权访问 npm.pkg.github.com 这个私有源，
+      #      会报 private_source_authentication_failure 并让整轮更新失败；
+      #   ② 更重要：本仓把**渲染基线的 sha256 钉成常量**
+      #      （src/test/cross-repo-visual.test.ts 与 scripts/verify-cross-repo.mjs），
+      #      而基线由共享包的渲染器产出。共享包版本一变，基线字节就变，
+      #      跨仓视觉门禁必然红。升共享包必须**手动**进行，并同步：
+      #        ① 平台仓发布新版本 → ② 双方重生成基线快照 → ③ 更新两侧哈希常量
+      #      这套流程不能自动化。
+      # ──────────────────────────────────────────────────────────────
+      - dependency-name: '@tripatlas/shared'
+
     groups:
       react:
         patterns:
