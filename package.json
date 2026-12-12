@@ -24,13 +24,13 @@
     "android:assemble": "npm run cap:sync && cd android && ./gradlew assembleDebug"
   },
   "dependencies": {
-    "@capacitor/app": "^8.1.2",
-    "@capacitor/core": "^8.7.1",
-    "@capacitor/filesystem": "^8.1.6",
-    "@capacitor/keyboard": "^8.0.6",
-    "@capacitor/preferences": "^8.0.1",
-    "@capacitor/share": "^8.0.3",
-    "@capacitor/status-bar": "^8.0.4",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.1.1",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/keyboard": "^9.0.0",
+    "@capacitor/preferences": "^9.0.2",
+    "@capacitor/share": "^9.0.2",
+    "@capacitor/status-bar": "^9.0.2",
     "@tanstack/react-query": "^5.62.7",
     "@tripatlas/shared": "^0.1.1",
     "dexie": "^4.0.9",
@@ -40,8 +40,8 @@
     "zustand": "^4.5.5"
   },
   "devDependencies": {
-    "@capacitor/android": "^8.7.1",
-    "@capacitor/cli": "^8.7.1",
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/cli": "^9.1.1",
     "@testing-library/react": "^16.0.1",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
