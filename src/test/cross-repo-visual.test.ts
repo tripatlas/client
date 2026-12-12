@@ -30,8 +30,15 @@ import { PROTECTED_TOKENS } from '@tripatlas/shared/styles';
 import fixtureJson from '../data/fixtures/reference-sample.json';
 import seedProfile from '../data/fixtures/seed-profile.json';
 
-/** 参考 fixture 的 sha256（与平台仓的同名文件一致，由跨仓对拍脚本校验）。 */
-const FIXTURE_SHA256 = 'c45180755b21ad6a333260b686a1238db0c2f59c6166e73198ae5e1cb572659e';
+/**
+ * 参考 fixture 的 sha256（与平台仓的同名文件一致，由跨仓对拍脚本校验）。
+ *
+ * 【这个值是按 LF 算的】`.gitattributes` 里 `* text=auto eol=lf`，仓库里存的是 LF；
+ * Windows 工作区会被检出成 CRLF。曾经这个常量是在 Windows 上对 CRLF 文件算的
+ * （c4518075…），于是 Linux CI 一跑就红 —— **本地绿、CI 红**的经典换行坑。
+ * 现在 `sha256()` 会先规范化换行，常量一律是 LF 版本，两个平台都对得上。
+ */
+const FIXTURE_SHA256 = '02211a4c6601b3f0ea675e6334b291d91545f1e45c0f9bdc4119eb0feaefc169';
 
 /** 基线快照的 sha256。 */
 const BASELINE_SHA256 = 'ef7bdd291e9012c10006b6eeda63b63f7225608c6b19952390fc785facf7ad31';
@@ -44,9 +51,17 @@ const FIXTURE_PATH = path.join(HERE, '..', 'data', 'fixtures', 'reference-sample
 /** 基线快照路径（本仓内）。 */
 const BASELINE_PATH = path.join(HERE, '__snapshots__', 'trip-render-reference.html');
 
-/** 计算 sha256。 */
+/**
+ * 计算 sha256（**先把换行统一成 LF**）。
+ *
+ * 【为什么必须规范化】同一份文件在 Windows 工作区是 CRLF、在 Linux CI 是 LF，
+ * 直接对字节算哈希会得到两个值 —— 门禁就变成「看谁的机器」。
+ * 哈希只该对**内容**负责，换行符不参与。
+ */
 function sha256(text: string): string {
-  return createHash('sha256').update(text, 'utf8').digest('hex');
+  return createHash('sha256')
+    .update(text.replace(/\r\n/g, '\n'), 'utf8')
+    .digest('hex');
 }
 
 /**

@@ -32,12 +32,23 @@ const FIXTURE_PATH = path.join(ROOT, 'src', 'data', 'fixtures', 'reference-sampl
 const SEED_PROFILE_PATH = path.join(ROOT, 'src', 'data', 'fixtures', 'seed-profile.json');
 const BASELINE_PATH = path.join(ROOT, 'src', 'test', '__snapshots__', 'trip-render-reference.html');
 
-/** 参考 fixture 与基线快照的 sha256（与测试用例中的常量保持一致）。 */
-export const FIXTURE_SHA256 = 'a91fc1c36d965b7d3f326a37667a1be0a3b1995853fcdcddb2826f3137c89d7a';
+/**
+ * 参考 fixture 的 sha256（与测试用例中的常量保持一致）。
+ *
+ * 【按 LF 算】`.gitattributes` 是 `* text=auto eol=lf`，仓库里存 LF；
+ * Windows 工作区检出成 CRLF。若把 CRLF 的哈希钉在这里，Linux CI 必红。
+ */
+export const FIXTURE_SHA256 = '02211a4c6601b3f0ea675e6334b291d91545f1e45c0f9bdc4119eb0feaefc169';
 
-/** 计算 sha256。 */
+/**
+ * 计算 sha256（**先把换行统一成 LF**）。
+ *
+ * 哈希只对内容负责，不该随「谁在哪个系统上跑」变化 —— 否则本地绿、CI 红。
+ */
 function sha256(text) {
-  return createHash('sha256').update(text, 'utf8').digest('hex');
+  return createHash('sha256')
+    .update(text.replace(/\r\n/g, '\n'), 'utf8')
+    .digest('hex');
 }
 
 /**
