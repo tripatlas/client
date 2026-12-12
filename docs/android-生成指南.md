@@ -130,39 +130,48 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 
 ## 4. 真机联调需要改的两处
 
-### 4.1 允许明文 HTTP（仅 debug）
+### 4.1 允许明文 HTTP（仅 debug）—— **已落地，无需手工改**
 
 客户端 `capacitor.config.ts` 用的是 `androidScheme: 'https'`（与浏览器同源行为一致），
-因此访问 `http://<局域网IP>:8080` 会被 Android 的明文流量策略拦截。
+因此访问 `http://<局域网IP>:8080` 会被 Android 的明文流量策略拦截
+（表现为「桌面浏览器正常、真机 WebView 里 fetch 直接失败」）。
 
-**debug 构建**放开（编辑 `android/app/src/main/res/xml/network_security_config.xml`）：
+本仓库已按 **debug 源码集**落地，`git clone` 即有、无需任何手工编辑：
 
-```xml
-<?xml version="1.0" encoding="utf-8"?>
-<network-security-config>
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="true">10.0.2.2</domain>   <!-- 模拟器访问宿主机 -->
-        <domain includeSubdomains="true">192.168.0.0</domain> <!-- 局域网开发机，按需替换 -->
-    </domain-config>
-</network-security-config>
-```
+| 文件 | 作用 |
+|---|---|
+| `android/app/src/debug/AndroidManifest.xml` | 只在 debug 构建里给 `<application>` 加 `android:networkSecurityConfig` |
+| `android/app/src/debug/res/xml/network_security_config.xml` | debug 包放开明文（`base-config cleartextTrafficPermitted="true"`） |
 
-并在 `android/app/src/main/AndroidManifest.xml` 的 `<application>` 上加：
+**为什么不放 `src/main`**：放 `src/main` 会让 **release 包也放开明文**，
+等于为了联调便利把生产安全基线拉低。放 `src/debug` 后 release 构建**不合并**这两个文件，
+生产包保持 targetSdk 36 的默认行为（禁止明文 HTTP）。
 
-```xml
-android:networkSecurityConfig="@xml/network_security_config"
-```
+**为什么 debug 用 `base-config` 全放开、而不是列 domain**：局域网 IP 段无法用 domain 通配
+（`network-security-config` 的 `<domain>` 只接受具体域名/IP，**不支持 CIDR**），
+而联调地址随人随网变化，逐个列举不现实。
 
-> ⚠️ **release 构建不要放开** —— 生产环境只走 `https://`。
-> 客户端构建期校验也会拦住 `http://` + 非本机地址（见 `vite.config.ts` 的 guard 插件）。
+> ⚠️ **`npx cap add android` 重建工程会覆盖 `src/debug`** —— 重建后需重新落地这两个文件。
+> `npx cap sync` 不会删除它们。
+>
+> ⚠️ 生产若确需为某个**固定内网域名**放开明文，应在 `src/main` 下另建配置文件并
+> **只列具体 `<domain>`**，不要复用 debug 的 base-config 策略。
 
 ### 4.2 服务端放行来源
 
-平台仓的服务端需要允许客户端来源（服务端环境变量 `TRIP_ALLOWED_ORIGINS`）：
+服务端跨域白名单的环境变量是 **`CORS_ORIGINS`**（逗号分隔，空 = 不允许任何跨域来源）：
 
 ```bash
-TRIP_ALLOWED_ORIGINS="capacitor://localhost,https://localhost" PORT=8080 npm run dev --workspace @tripatlas/server
+# 平台仓根目录
+CORS_ORIGINS="capacitor://localhost,https://localhost" PORT=8080 npm run dev --workspace @tripatlas/server
 ```
+
+服务端监听地址由 `HOST` 控制，**默认已是 `0.0.0.0`**，局域网内真机可直接访问，
+无需额外开关（旧版本文档里的 `TRIP_DEV_ALLOW_LAN` / `TRIP_ALLOWED_ORIGINS`
+**在服务端并不存在**，已更正）。
+
+> Android WebView 里 `origin` 是 `https://localhost`（`androidScheme: 'https'`），
+> 因此白名单里必须含 `https://localhost`；`capacitor://localhost` 是 iOS 侧的 origin，一并放上更省事。
 
 ---
 

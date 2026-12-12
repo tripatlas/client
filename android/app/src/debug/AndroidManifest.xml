@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  【仅 debug 构建】把明文流量策略指向 debug 专用的 network_security_config。
+
+  为什么单独放 src/debug 而不改 src/main：
+  - release 构建**不合并**本文件，因此生产包仍然保持 targetSdk 36 的默认行为
+    （默认禁止明文 HTTP），不会因为联调便利而把安全基线拉低；
+  - debug 包用于真机 / 模拟器联调，需要访问 http://<局域网 IP>:<port> 的后端。
+
+  注意：本文件是 Capacitor 生成工程之外的**手工增量**，`npx cap sync` 不会删除
+  src/debug 目录；但 `npx cap add android` 重建工程会覆盖，重建后需按
+  docs/android-生成指南.md 第 4 节重新落地本文件。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:networkSecurityConfig="@xml/network_security_config" />
+</manifest>

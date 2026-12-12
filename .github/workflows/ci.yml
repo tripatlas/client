@@ -5,10 +5,11 @@ name: ci
 # 门禁（CI 阻断项）：
 #   ① 安装依赖（开发期走 file: 指向平台仓的本地构建产物）
 #   ② 类型检查（零错误）
-#   ③ 单元测试（含**跨仓视觉一致性门禁**：同一 TripData 的渲染快照 diff = 0）
-#   ④ 生产构建
-#   ⑤ 共享包导入冒烟（能 import 并调用 renderTripHtml）
-#   ⑥ Android：cap sync + assembleDebug（出 debug APK）
+#   ③ ESLint（零告警，含两条结构性约束）
+#   ④ 单元测试（含**跨仓视觉一致性门禁**：同一 TripData 的渲染快照 diff = 0）
+#   ⑤ 生产构建
+#   ⑥ 共享包导入冒烟（能 import 并调用 renderTripHtml）
+#   ⑦ Android：cap sync + assembleDebug（出 debug APK，跑在 JDK 21 上）
 
 on:
   push:
@@ -82,6 +83,10 @@ jobs:
         working-directory: tripatlas-client
         run: npm run typecheck
 
+      - name: ESLint（含「禁止硬编码地址」与「禁止第二套金额实现」两条结构性约束）
+        working-directory: tripatlas-client
+        run: npm run lint
+
       - name: 仓库卫生检查（禁本机路径 / 仓库外本地材料引用）
         working-directory: tripatlas-client
         run: npm run check:hygiene
@@ -138,6 +143,25 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: tripatlas-client/package-lock.json
+
+      # ⚠️ 必须在 gradlew 之前装 JDK 21，且**让 Gradle 本身跑在 21 上**。
+      # 原因（两个坑叠加，缺一不可）：
+      #   ① ubuntu-latest runner 的默认 JDK 已是 25，Gradle 8.14.3 的 Groovy
+      #      解析不了 Java 25 的 class file → `Unsupported class file major version 69`；
+      #   ② Capacitor 8 的插件声明 `java.toolchain.languageVersion = 21`，
+      #      只装一个 JDK 21 但不改 JAVA_HOME 时，toolchain 仍要额外探测（且 JDK 17 不满足）。
+      # setup-java 会把 JAVA_HOME 指向 21 —— toolchain 要求被当前 JVM 直接满足。
+      - name: 安装 JDK 21（Capacitor 8 的 Gradle 8.14.3 不支持 JDK 25）
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: 确认 Gradle 将使用的 JDK
+        run: |
+          java -version
+          echo "JAVA_HOME=$JAVA_HOME"
 
       - name: 安装平台仓的依赖并把共享包打成 tarball
         working-directory: tripatlas-platform
