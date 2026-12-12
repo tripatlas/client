@@ -1,0 +1,32 @@
+# 统一换行符，避免 Windows / macOS / Linux 之间产生无意义的整文件 diff。
+* text=auto eol=lf
+
+*.js   text
+*.mjs  text
+*.ts   text
+*.tsx  text
+*.json text
+*.yml  text
+*.yaml text
+*.md   text
+*.css  text
+*.html text
+*.sh   text eol=lf
+
+# 二进制资源不做换行转换
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.ico  binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.ttf  binary
+*.apk  binary
+*.jar  binary
+*.keystore binary
+
+# Gradle / Android
+*.gradle text
+gradlew text eol=lf

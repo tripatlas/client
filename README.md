@@ -314,4 +314,4 @@ npm run verify:cross-repo -- <平台仓根目录>   # 跨仓对拍（仅 CI：�
 | 应用壳 + 同构路由表 + 5 类页面 | ✅ 完成 |
 | API 客户端 + 本地降级（Dexie + 参考样例） | ✅ 完成 |
 | 跨仓视觉一致性门禁（diff = 0） | ✅ 完成（`npm run verify:visual`） |
-| Android 原生工程 | ✅ 已生成（`android/`），`cap sync` 通过；**APK 未编译** —— 需 JDK 17+ 与 Android SDK，详见 [docs/android-生成指南.md](docs/android-生成指南.md) |
+| Android 原生工程 | ✅ 已生成（`android/`），`cap sync` 通过；**APK 未编译** —— 需 **JDK 21** 与 Android SDK，详见 [docs/android-生成指南.md](docs/android-生成指南.md) |
