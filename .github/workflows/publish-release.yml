@@ -1,0 +1,177 @@
+name: publish-release
+
+# 客户端仓 tag 发布（GitHub Release + debug APK）。
+# ---------------------------------------------------------------
+# 【为什么必须有这个工作流】ci.yml 只把 APK 作为 Actions artifact 上传
+#   （retention-days: 7），tag 页面只有 GitHub 自动生成的 source 归档 ——
+#   打 tag ≠ 发版，用户拿不到 APK。本工作流把「tag → Release + APK」补齐。
+#
+# 【tag 策略】与平台仓 publish-image.yml 对齐：
+#   · push vX.Y.Z tag → 创建同名 Release，附上 debug APK；
+#   · 手动触发        → 传入已存在的 tag，用于补发（不重新打 tag）。
+#
+# 【构建路径】与 ci.yml 的 android job 保持一致（同一套依赖注入、JDK 21、
+#   共享包 tarball、远程调试断言），确保「发布的 APK = CI 验证过的 APK」。
+#
+# 【权限】创建 Release 需要 contents: write；读私有平台仓仍需
+#   PLATFORM_REPO_TOKEN，装私有包仍需 NODE_AUTH_TOKEN（两者沿用 ci.yml
+#   的仓级 Secret，不入库）。
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的 tag（必须已存在，如 v0.2.0）'
+        type: string
+        required: true
+
+# 发布串行：两次同时写同一个 Release 会互相覆盖 asset。
+concurrency:
+  group: publish-release-${{ inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    name: 构建 APK 并发布 Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出客户端（tag 指向的提交）
+        uses: actions/checkout@v4
+        with:
+          repository: tripatlas/client
+          path: tripatlas-client
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: 检出平台仓（共享包宿主）
+        uses: actions/checkout@v4
+        with:
+          repository: tripatlas/platform
+          path: tripatlas-platform
+          token: ${{ secrets.PLATFORM_REPO_TOKEN }}
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tripatlas-client/package-lock.json
+
+      # Capacitor 8 的 Gradle 8.14.3 不支持 JDK 25，toolchain 要求 21。
+      - name: 安装 JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: 构建共享包并打成 tarball
+        working-directory: tripatlas-platform
+        run: |
+          npm ci
+          npm run build --prefix packages/shared
+          # 必须用 --workspace：--prefix 会在 workspace 根打包，文件名匹配不到。
+          npm pack --workspace=@tripatlas/shared --pack-destination "$RUNNER_TEMP"
+
+      - name: 安装客户端依赖
+        working-directory: tripatlas-client
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN }}
+        run: |
+          npm ci --ignore-scripts
+          npm install --no-save --no-package-lock "$RUNNER_TEMP"/tripatlas-shared-*.tgz
+
+      - name: 发布前门禁（类型检查 / lint / 测试 / 跨仓视觉一致性）
+        working-directory: tripatlas-client
+        run: |
+          npm run typecheck
+          npm run lint
+          npm run check:hygiene
+          npm test
+          npm run verify:visual
+          npm run verify:shared
+          node scripts/verify-cross-repo.mjs "$GITHUB_WORKSPACE/tripatlas-platform"
+
+      - name: 构建 web 资产并同步 Android 工程
+        working-directory: tripatlas-client
+        run: |
+          npm run build
+          if [ ! -d android ]; then npx cap add android; fi
+          npx cap sync android
+
+      # 与 ci.yml 同一道防线：产物里的远程调试开关必须为 false。
+      - name: 断言 WebView 远程调试未开启
+        working-directory: tripatlas-client
+        run: |
+          node -e "
+            const cfg = require('./android/app/src/main/assets/capacitor.config.json');
+            const v = cfg?.android?.webContentsDebuggingEnabled;
+            if (v !== false) {
+              console.error('❌ android.webContentsDebuggingEnabled 必须为 false，实际为：' + JSON.stringify(v));
+              process.exit(1);
+            }
+            console.log('✓ webContentsDebuggingEnabled = false');
+          "
+
+      - name: 编译 debug APK
+        working-directory: tripatlas-client/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: 校验 APK 存在且非空
+        working-directory: tripatlas-client
+        run: |
+          set -u
+          apk="android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$apk" || { echo "::error::APK 未产出或为空：$apk"; exit 1; }
+          echo "APK 大小：$(stat -c %s "$apk") bytes"
+
+      - name: 创建 Release 并上传 APK
+        working-directory: tripatlas-client
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -eu
+          apk="android/app/build/outputs/apk/debug/app-debug.apk"
+          asset="tripatlas-client-${TAG}-debug.apk"
+          cp "$apk" "$asset"
+          # --verify-tag：tag 不存在时直接失败，避免发到错误的 ref 上。
+          gh release create "$TAG" "$asset" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$TAG" \
+            --generate-notes \
+            --verify-tag
+          echo "asset=$asset" >> "$GITHUB_ENV"
+
+      # 【推送后从仓库侧复核】与平台仓 publish-image.yml 同一思路：
+      #   Release 创建成功不等于 asset 真的挂上去了，读回断言，防静默失败。
+      - name: 复核 APK 已挂到 Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -eu
+          names="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+          echo "$names"
+          echo "$names" | grep -Fx "$asset" || {
+            echo "::error::$asset 未出现在 Release $TAG 的 asset 列表中"
+            exit 1
+          }
+
+      - name: 摘要
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          {
+            echo "### 客户端已发布 $TAG"
+            echo ""
+            echo "APK（debug）：[$asset](https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$asset)"
+            echo ""
+            echo "构建路径与 ci.yml 的 android job 一致；已断言 WebView 远程调试关闭。"
+          } >> "$GITHUB_STEP_SUMMARY"
