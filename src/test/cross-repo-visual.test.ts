@@ -31,10 +31,10 @@ import fixtureJson from '../data/fixtures/reference-sample.json';
 import seedProfile from '../data/fixtures/seed-profile.json';
 
 /** 参考 fixture 的 sha256（与平台仓的同名文件一致，由跨仓对拍脚本校验）。 */
-const FIXTURE_SHA256 = 'a91fc1c36d965b7d3f326a37667a1be0a3b1995853fcdcddb2826f3137c89d7a';
+const FIXTURE_SHA256 = '4d78deb86bfeda33660249ab2e95f3a5d5674064f74af66a7348488e23358745';
 
 /** 基线快照的 sha256。 */
-const BASELINE_SHA256 = '7978f3e397ca25888c88eaa9cc4699858d06958073df935e43eb2cacb9066cc9';
+const BASELINE_SHA256 = 'e769a213bbedc2fb3f3e1fb4622e429c0c31fd03ae3468d8eca1e4aed930fb4b';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -125,7 +125,7 @@ describe('跨仓视觉一致性门禁', () => {
     expect(trip.meta.date_to).toBe('2027-02-13');
   });
 
-  it('本地演示数据与基线使用的是同一份参考数据', () => {
+  it('本地测试夹具与基线使用的是同一份参考数据', () => {
     // 本地模式（Dexie 种子）与基线快照必须同源，否则「App 里看到的」
     // 与「门禁校验的」就不是同一份数据。
     expect(sha256(readFileSync(FIXTURE_PATH, 'utf8'))).toBe(FIXTURE_SHA256);
