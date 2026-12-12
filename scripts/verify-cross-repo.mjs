@@ -168,7 +168,7 @@ if (!clientProfile || !platformSeed) {
 //   ① 基线哈希等于双方约定的常量（防止有人同时改两边却不知情）；
 //   ② 平台仓 Web 端存在**基线生成脚本**（保证基线是渲染器产出，不是手写）。
 const EXPECTED_BASELINE_SHA256 =
-  'fd820780a33235ab1ed7716bd371d85a61244d97225f16712ddcdc3b2c439a6d';
+  '9231fe3e0597a226328e2d5b7e7ceb52500690730321c4cecc7ada022e563456';
 
 if (clientBaseline) {
   const actual = sha256(clientBaseline);
