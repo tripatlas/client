@@ -13,7 +13,7 @@
 | `android/` 原生工程 | ✅ **已生成** | `npx cap add android` 成功（Capacitor CLI 8.7.1） |
 | `cap sync android` | ✅ **成功** | web 资产 + 6 个插件配置已同步 |
 | `android/app/src/main/assets/public/` | ✅ 已同步 | Vite 产物已复制进原生工程 |
-| **debug APK 编译** | ❌ **未完成** | 本机 **JDK 8** + **无 Android SDK**，Gradle 拒绝构建 |
+| **debug APK 编译** | ❌ **未完成** | 本机 **JDK 8** + **无 Android SDK**，Gradle 拒绝构建（需 JDK 21，见 §2.1） |
 | `docs/android-生成指南.md` | ✅ 已交付 | 即本文 |
 
 ### 1.1 APK 编译失败的真实报错
@@ -32,7 +32,7 @@ A problem occurred configuring root project 'android'.
 
 ```
 $ java -version
-java version "1.8.0_513"          ← AGP 8.13 要求 JVM ≥ 11；Capacitor 8 推荐 JDK 17 / 21
+java version "1.8.0_513"          ← 本机只有 JDK 8；Capacitor 8 需要 JDK 21（见 §2.1）
 $ echo $ANDROID_HOME                ← 空；ANDROID_SDK_ROOT 亦为空
 ```
 
@@ -45,10 +45,26 @@ $ echo $ANDROID_HOME                ← 空；ANDROID_SDK_ROOT 亦为空
 
 | 项 | 要求 | Windows 安装建议 |
 |---|---|---|
-| JDK | **21** | Temurin JDK 21，设置 `JAVA_HOME` 指向它 |
+| JDK | **21**（见下方「为什么是 21」） | Temurin JDK 21，设置 `JAVA_HOME` 指向它 |
 | Android SDK | Platform **35**、Build-Tools **35.0.0**、Platform-Tools | Android Studio → SDK Manager |
 | `ANDROID_HOME` | 指向 SDK 根目录 | `setx ANDROID_HOME "%LOCALAPPDATA%\Android\Sdk"` |
 | Node | ≥ 22 | — |
+
+### 2.1 为什么必须是 JDK 21（不是 17，也不是 25）
+
+| JDK | 结论 | 原因 |
+|---|---|---|
+| **21** | ✅ **推荐** | Gradle 8.14.3 的运行时用它；Capacitor 插件的 `build.gradle` 声明了 `java.toolchain.languageVersion = 21`，toolchain 也由它满足 |
+| 17 | ⚠️ 能跑 Gradle，但**编译失败** | 缺少 21 toolchain → Gradle 找不到满足 `languageVersion = 21` 的 JDK，报 toolchain 缺失 |
+| 25 | ❌ **Gradle 直接拒绝** | Gradle 8.14.3 不支持 Java 25 的 class file version 69，报 `Unsupported class file major version 69` |
+
+### 2.2 SDK 路径从哪来
+
+Android SDK 的位置由 **环境变量 `ANDROID_HOME`**（或 `ANDROID_SDK_ROOT`）指定；
+若两者都没设，Gradle 会回退读 **`android/local.properties`** 里的 `sdk.dir=…`。
+两者都缺就会报 `SDK location not found`。
+
+> `android/local.properties` 含本机路径，**不入库**（已被 `.gitignore` 覆盖）。
 
 检查：
 
