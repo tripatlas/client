@@ -1,0 +1,191 @@
+# Android 工程生成指南
+
+> 本仓库**已经**用 Capacitor 8 生成了 `android/` 原生工程（`npx cap add android` 成功）。
+> 本文记录：**从零复现**的完整命令序列、**编译 APK** 的环境要求，
+> 以及本机当前的实际状态。
+
+---
+
+## 1. 当前状态（实测）
+
+| 项 | 状态 | 说明 |
+|---|---|---|
+| `android/` 原生工程 | ✅ **已生成** | `npx cap add android` 成功（Capacitor CLI 8.7.1） |
+| `cap sync android` | ✅ **成功** | web 资产 + 6 个插件配置已同步 |
+| `android/app/src/main/assets/public/` | ✅ 已同步 | Vite 产物已复制进原生工程 |
+| **debug APK 编译** | ❌ **未完成** | 本机 **JDK 8** + **无 Android SDK**，Gradle 拒绝构建 |
+| `docs/android-生成指南.md` | ✅ 已交付 | 即本文 |
+
+### 1.1 APK 编译失败的真实报错
+
+```
+$ cd android && ./gradlew assembleDebug --no-daemon
+FAILURE: Build failed with an exception.
+* What went wrong:
+A problem occurred configuring root project 'android'.
+> Could not resolve all artifacts for configuration 'classpath'.
+   > Could not resolve com.android.tools.build:gradle:8.13.0.
+     > Dependency requires at least JVM runtime version 11. This build uses a Java 8 JVM.
+```
+
+本机环境：
+
+```
+$ java -version
+java version "1.8.0_513"          ← AGP 8.13 要求 JVM ≥ 11；Capacitor 8 推荐 JDK 17 / 21
+$ echo $ANDROID_HOME                ← 空；ANDROID_SDK_ROOT 亦为空
+```
+
+> 结论：**Android 原生工程已生成且可同步**，缺的只是「本机的 JDK 17+ 与 Android SDK」这一层
+> 构建环境，不是工程本身的问题。下面的命令序列在一台具备该环境的机器上可直接产出 APK。
+
+---
+
+## 2. 环境准备
+
+| 项 | 要求 | Windows 安装建议 |
+|---|---|---|
+| JDK | **17 或 21**（AGP 8.13 要求 JVM ≥ 11） | Temurin JDK 17 / 21，设置 `JAVA_HOME` |
+| Android SDK | Platform **35**、Build-Tools **35.0.0**、Platform-Tools | Android Studio → SDK Manager |
+| `ANDROID_HOME` | 指向 SDK 根目录 | `setx ANDROID_HOME "%LOCALAPPDATA%\Android\Sdk"` |
+| Node | ≥ 22 | — |
+
+检查：
+
+```bash
+java -version                 # 必须 ≥ 17
+echo $ANDROID_HOME            # 必须非空
+sdkmanager --list             # 必须能看到 platforms;android-35
+```
+
+---
+
+## 3. 从零生成原生工程（完整命令序列）
+
+```bash
+# ── 0) 进入本仓库根目录（即本 README 所在目录） ───────────────
+cd tripatlas-client
+
+# ── 1) 安装依赖（共享包走 file: 指向平台仓） ──────────────────
+npm install
+
+# ── 2) 构建平台仓的共享包（客户端依赖它的 dist） ─────────────
+cd ../tripatlas-platform
+npm install
+npm run build --prefix packages/shared
+cd ../tripatlas-client
+
+# ── 3) 类型检查 + 测试 + 构建 web 资产 ──────────────────────
+npm run typecheck
+npm test
+npm run build                  # 产出 dist/（webDir）
+
+# ── 4) 生成 Android 工程（仅首次） ───────────────────────────
+npx cap add android
+
+# ── 5) 同步 web 资产与插件 ───────────────────────────────────
+npx cap sync android
+
+# ── 6) 编译 debug APK ───────────────────────────────────────
+cd android
+chmod +x gradlew          # Windows Git Bash 需执行一次
+./gradlew assembleDebug --no-daemon
+
+# APK 产出位置：
+#   android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+### 3.1 npm scripts 快捷方式
+
+| 命令 | 等价于 |
+|---|---|
+| `npm run cap:sync` | `npm run build && cap sync android` |
+| `npm run cap:open:android` | `cap open android`（用 Android Studio 打开） |
+| `npm run android:assemble` | `npm run cap:sync && cd android && ./gradlew assembleDebug` |
+
+### 3.2 真机安装
+
+```bash
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+或用 Android Studio：`npx cap open android` → Run。
+
+---
+
+## 4. 真机联调需要改的两处
+
+### 4.1 允许明文 HTTP（仅 debug）
+
+客户端 `capacitor.config.ts` 用的是 `androidScheme: 'https'`（与浏览器同源行为一致），
+因此访问 `http://<局域网IP>:8080` 会被 Android 的明文流量策略拦截。
+
+**debug 构建**放开（编辑 `android/app/src/main/res/xml/network_security_config.xml`）：
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">10.0.2.2</domain>   <!-- 模拟器访问宿主机 -->
+        <domain includeSubdomains="true">192.168.0.0</domain> <!-- 局域网开发机，按需替换 -->
+    </domain-config>
+</network-security-config>
+```
+
+并在 `android/app/src/main/AndroidManifest.xml` 的 `<application>` 上加：
+
+```xml
+android:networkSecurityConfig="@xml/network_security_config"
+```
+
+> ⚠️ **release 构建不要放开** —— 生产环境只走 `https://`。
+> 客户端构建期校验也会拦住 `http://` + 非本机地址（见 `vite.config.ts` 的 guard 插件）。
+
+### 4.2 服务端放行来源
+
+平台仓的服务端需要允许客户端来源（服务端环境变量 `TRIP_ALLOWED_ORIGINS`）：
+
+```bash
+TRIP_ALLOWED_ORIGINS="capacitor://localhost,https://localhost" PORT=8080 npm run dev --workspace @tripatlas/server
+```
+
+---
+
+## 5. 目录里哪些该入库 / 哪些不入库
+
+`android/` 目录**大部分入库**（原生工程源码），只有构建产物与生成文件不入库。
+`android/.gitignore`（Capacitor 生成时自带）已覆盖：
+
+| 不入库 | 原因 |
+|---|---|
+| `android/app/src/main/assets/public/` | Vite 构建产物，由 `cap sync` 生成 |
+| `android/app/src/main/assets/capacitor.config.json` | 由 `cap sync` 生成 |
+| `android/app/src/main/assets/capacitor.plugins.json` | 由 `cap sync` 生成 |
+| `android/app/build/`、`android/build/`、`android/.gradle/` | 构建产物 |
+| `android/local.properties` | 本机 SDK 路径 |
+| `android/capacitor-cordova-android-plugins/` | Cordova 兼容层（无 Cordova 插件时为空） |
+
+仓库根 `.gitignore` 也已追加同名规则作为兜底。
+
+---
+
+## 6. 常见问题
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| `Dependency requires at least JVM runtime version 11` | JDK 8 | 装 JDK 17/21 并更新 `JAVA_HOME` |
+| `SDK location not found` | `ANDROID_HOME` 未设 | 设置环境变量；或生成 `android/local.properties`：`sdk.dir=<SDK 路径>` |
+| `Failed to install the Android SDK` | SDK 组件缺失 | SDK Manager 装 Platform 35 + Build-Tools 35.0.0 |
+| 装上 App 后白屏 | `webDir` 没有产物 | 先 `npm run build` 再 `npx cap sync android` |
+| App 里 404 / 资源加载失败 | `base` 不是相对路径 | `vite.config.ts` 已设 `base: './'`，不要改回 `/` |
+| 真机连不上后端 | 明文流量被拦 | 见第 4 节 |
+
+---
+
+## 7. 与共享包的关系（重要）
+
+> **Android 工程不包含任何业务逻辑。**
+> 编译进 APK 的 web 资产里，行程 HTML 由 `@tripatlas/shared` 的 `renderTripHtml` 生成；
+> 共享包升级后需要重新 `npm run build && npx cap sync android` 才会更新到 APK 里。
+>
+> `cap sync` 只是**复制** `dist/` 到原生工程，不修改共享包，也不修改平台仓。

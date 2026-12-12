@@ -1,0 +1,31 @@
+# 依赖与构建产物
+node_modules/
+dist/
+build/
+.output/
+*.tsbuildinfo
+
+# 环境变量与本地密钥（禁止入库）
+.env
+.env.local
+.env.*.local
+
+# Capacitor 本地配置与生成产物
+capacitor.config.local.ts
+capacitor.config.local.json
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+ios/App/build/
+ios/App/Pods/
+ios/App/output/
+ios/App/App/public/
+
+# 编辑器与系统
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log
+npm-debug.log*

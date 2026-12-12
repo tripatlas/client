@@ -1,0 +1,301 @@
+# tripatlas-client
+
+> **TripAtlas** —— 旅行计划 + 行程可视化 + 团队记账应用的
+> **安卓 / 跨平台客户端仓**（Capacitor + React + TypeScript）。
+
+这个仓库是一个 **Capacitor 壳 + 页面编排层**：它把行程、账单、成员、分享这些页面
+在手机 / 平板 / 浏览器里跑起来，视觉表现与导出产物**逐字节一致**，离线也能用。
+
+它与平台仓（`tripatlas-platform`，服务端 + Web 前端 + 共享包）**并列**，两者之间
+只有一个耦合点：npm 依赖 **`@tripatlas/shared`**。
+
+---
+
+## 铁律：不复制平台仓的任何业务逻辑
+
+| 内容 | 唯一来源 |
+|---|---|
+| 数据契约（TripData 等实体与类型） | npm 依赖 `@tripatlas/shared`（`/types`） |
+| 金额 / 分摊 / 结算 / 阶段推导算法 | npm 依赖 `@tripatlas/shared`（`/money`、`/split`、`/phase`、`/budget`） |
+| 同源渲染器（视觉表现） | npm 依赖 `@tripatlas/shared`（`/renderer` 的 `renderTripHtml` / `renderTripFragment`） |
+| 样式令牌与受保护配色 | npm 依赖 `@tripatlas/shared`（`/styles` 的 `BASE_TOKENS`） |
+| 导入解析与校验 | npm 依赖 `@tripatlas/shared`（`/parser`） |
+| 迁移 / 契约包导出 | npm 依赖 `@tripatlas/shared`（`/migrate`、`/export`） |
+| 业务规则、接口调用、页面状态 | **本仓库**（只写 UI 与交互，不重写算法） |
+
+> 客户端**不允许 fork** 共享包的渲染器或算法 —— 三端（Web / 移动端 / 导出 HTML）
+> 必须消费**同一份** `@tripatlas/shared`，否则「App 里看到的」与「AI 侧预览的」就会割裂。
+>
+> **依赖方式**：开发期 `package.json` 里写
+> `"@tripatlas/shared": "file:../tripatlas-platform/packages/shared"`，
+> 指向平台仓的本地构建产物；正式发布后改回 `"^0.1.0"`，从 **GitHub Packages** 安装。
+> 本仓库**不复制、不改写**共享包源码。
+
+---
+
+## 快速开始
+
+### 环境要求
+
+| 项 | 要求 |
+|---|---|
+| Node.js | **≥ 22**（Capacitor 8 CLI 要求 `node >= 22`） |
+| JDK + Android SDK | 仅编译 APK 时需要（JDK 17/21 + Platform 35），见 [docs/android-生成指南.md](docs/android-生成指南.md) |
+
+### 安装
+
+```bash
+npm install
+```
+
+> `file:` 依赖会被 npm 建成**符号链接**
+> （`node_modules/@tripatlas/shared → ../tripatlas-platform/packages/shared`），
+> 因此平台仓重新构建共享包后，客户端**无需重装**即可生效。
+>
+> 若共享包还没有构建产物，先在平台仓里构建一次：
+>
+> ```bash
+> cd ../tripatlas-platform && npm run build --prefix packages/shared
+> ```
+
+### 开发
+
+```bash
+# .env.local（不入库）
+VITE_API_BASE_URL=http://localhost:8080
+
+npm run dev          # → http://localhost:5174
+```
+
+**`VITE_API_BASE_URL` 留空 = 本地模式**：不发任何网络请求，数据落 Dexie（IndexedDB）
++ 内置参考样例，可完全离线使用。
+
+### 常用命令
+
+| 命令 | 作用 |
+|---|---|
+| `npm run dev` | 开发服务器（端口 5174，`/api` 代理到 `127.0.0.1:8080`） |
+| `npm run typecheck` | TypeScript 严格模式类型检查（零错误） |
+| `npm test` | Vitest 全量测试（含**跨仓视觉一致性门禁**） |
+| `npm run verify:visual` | 只跑跨仓视觉门禁（渲染产物 **diff = 0**） |
+| `npm run verify:shared` / `npm run verify:shared-render` | 共享包导入冒烟 + 基线比对（带完整输出） |
+| `npm run check:hygiene` | 仓库卫生检查（禁本机路径 / 仓库外本地材料引用），CI 也会跑 |
+| `npm run build` | 类型检查 + Vite 生产构建 → `dist/` |
+| `npm run cap:sync` | 构建 web 资产并同步到 Android 工程 |
+| `npm run android:assemble` | 编译 debug APK |
+| `npm run cap:open:android` | 用 Android Studio 打开原生工程 |
+
+---
+
+## API base URL（不硬编码端口）
+
+端口由服务端 `PORT` 环境变量决定，**权威默认值是 8080**；容器编排用 `HOST_PORT`
+映射到宿主端口（`${HOST_PORT:-8080}:8080`）。
+客户端**不硬编码**任何端口，统一走 `VITE_API_BASE_URL`；
+**留空或后端未就绪时降级为本地模式**（Dexie 本地库 + 内置参考样例）。
+
+| `VITE_API_BASE_URL` | 模式 | 行为 |
+|---|---|---|
+| 留空 | 本地 | Dexie + 内置参考样例，离线可用 |
+| `http://localhost:8080` | 远端（本地后端） | 走平台仓的 API |
+| `https://api.example.dev` | 远端（生产） | 生产 API |
+
+构建期校验：非 `https://` 且主机不是 `localhost / 127.0.0.1` → **构建直接失败**（防误发）。
+
+> 早期文档里出现过 `5178`，那是草稿值；**以 8080 为准**。
+> 若服务端最终用别的端口，只需设服务端的 `PORT` 并同步改 `VITE_API_BASE_URL`，
+> **客户端代码零改动**。详见 [docs/联调指南.md](docs/联调指南.md)。
+
+---
+
+## 目录结构
+
+```
+tripatlas-client/
+├── package.json                       # 依赖 @tripatlas/shared（file: 或 GitHub Packages）
+├── package-lock.json
+├── tsconfig.json                      # TypeScript 严格模式
+├── vite.config.ts                     # base './'（Capacitor）+ VITE_API_BASE_URL 校验 + /api 代理
+├── vitest.config.ts
+├── capacitor.config.ts                # appId com.tripatlas.client；webDir dist；androidScheme https
+├── index.html
+├── .npmrc                             # @tripatlas:registry=https://npm.pkg.github.com
+├── .env.example                       # 环境变量清单
+├── .github/workflows/
+│   ├── ci.yml                         # 类型检查 → 测试 → 跨仓视觉门禁 → 构建 → Android assemble
+│   └── dependabot.yml
+├── docs/
+│   ├── 联调指南.md                    # 起平台仓服务 / 切换 API / 共享包升级注意事项
+│   ├── 共享包升级指南.md              # 包升级流程与门禁处理
+│   └── android-生成指南.md            # 生成原生工程 + 编译 APK 的完整命令序列
+├── scripts/
+│   ├── verify-shared-render.mjs       # 共享包导入冒烟 + 基线快照比对（--write 可更新基线）
+│   └── check-hygiene.mjs              # 仓库卫生检查（禁本机路径 / 仓库外本地材料引用）
+├── src/
+│   ├── main.tsx                       # 入口：注入令牌 → 初始化原生插件 → 挂载 React
+│   ├── App.tsx                        # Providers（React Query + Router + ErrorBoundary）
+│   ├── router.tsx                     # 与 Web 端同构的路由表（hash 路由，WebView 兼容）
+│   ├── config/
+│   │   ├── env.ts                     # 唯一的环境变量入口（不硬编码端口）
+│   │   └── apiBaseUrl.ts              # 构建期 URL 合法性校验
+│   ├── api/
+│   │   ├── client.ts                  # HTTP 客户端（baseURL 注入 + 统一错误模型）
+│   │   └── types.ts                   # DTO（实体类型直接复用共享包）
+│   ├── data/
+│   │   ├── repository.ts              # 仓储抽象：RemoteRepository / LocalRepository
+│   │   └── fixtures/
+│   │       ├── reference-sample.json  # 参考样例（与平台仓逐字节一致，门禁校验 sha256）
+│   │       └── seed-profile.json      # 演示数据画像（标题 / 年份 / 人数，两端必须一致）
+│   ├── db/local.ts                    # Dexie 本地库 + 种子数据（份额用共享包 splitEqual）
+│   ├── state/sessionStore.ts          # zustand 会话（持久化到 localStorage）
+│   ├── lib/
+│   │   ├── tripRender.ts              # 渲染桥：调共享包 renderTripHtml + 作用域隔离 + 运行时激活
+│   │   ├── cssScope.ts                # 渲染器 CSS 作用域隔离（宿主布局层）
+│   │   └── format.ts                  # 日期 / 文本格式化（不算业务量）
+│   ├── platform/                      # 平台适配层，唯一允许出现平台差异的地方
+│   │   ├── capacitor.ts               # 分享 / 文件 / 状态栏 / 键盘 / 原生偏好
+│   │   ├── device.ts                  # 设备信息 + 原生返回键
+│   │   ├── storage.ts                 # 同步存储门面（localStorage → 内存兜底）
+│   │   └── file.ts                    # 导出（浏览器下载 → 原生分享降级）
+│   ├── components/
+│   │   ├── AppShell.tsx               # 顶栏 + 内容区
+│   │   ├── TripHtmlView.tsx           # 共享包渲染产物的挂载点
+│   │   ├── MapView.tsx                # 地图占位（容器 + 数据清单，不内嵌 SDK）
+│   │   ├── SettlementPanel.tsx        # 结算面板（算法来自共享包 split）
+│   │   ├── EmptyState.tsx
+│   │   └── ErrorBoundary.tsx
+│   ├── pages/
+│   │   ├── LoginPage.tsx
+│   │   ├── PlanListPage.tsx
+│   │   ├── PlanDetailPage.tsx
+│   │   ├── ItineraryTab.tsx           # 行程 Tab（100% 共享包渲染）
+│   │   ├── ExpenseTab.tsx             # 记账 Tab
+│   │   ├── TeamTab.tsx                # 团队 Tab
+│   │   ├── ImportPage.tsx             # 导入向导（解析来自共享包 parser）
+│   │   ├── SharePage.tsx              # 分享只读页（无记账 Tab、无分享按钮）
+│   │   └── NotFoundPage.tsx
+│   ├── styles/
+│   │   ├── global.css                 # 外壳布局 + ≤900px 竖向堆叠适配
+│   │   └── tokens.ts                  # 运行时注入共享包 BASE_TOKENS
+│   └── test/
+│       ├── setup.ts
+│       ├── cross-repo-visual.test.ts  # ★ 跨仓视觉一致性门禁
+│       ├── api-client.test.ts
+│       ├── local-repository.test.ts
+│       ├── pages.test.tsx
+│       ├── router.test.tsx
+│       ├── trip-render.test.ts
+│       └── __snapshots__/trip-render-reference.html   # ★ 基线快照（在本仓库内）
+└── android/                           # Capacitor 生成的原生工程（构建产物已 gitignore）
+```
+
+---
+
+## 路由表（与 Web 端同构）
+
+| 路径 | 页面 | 权限 |
+|---|---|---|
+| `/login` | 登录 | 公开 |
+| `/plans` | 计划列表 | 登录 |
+| `/plans/:planId` | 计划详情（重定向到 itinerary） | 成员 |
+| `/plans/:planId/itinerary` | 行程 Tab | 成员 |
+| `/plans/:planId/expenses` | 记账 Tab | 成员 |
+| `/plans/:planId/team` | 团队与权限 | 成员 |
+| `/plans/:planId/import` | 导入向导 | 成员 |
+| `/s/:token` | 分享只读页 | 匿名（token 有效） |
+| `*` | 404 | — |
+
+> 客户端使用 **hash 路由**（`createHashRouter`）—— Capacitor 的 WebView 从
+> `https://localhost` 加载本地资产，hash 路由在浏览器与 WebView 里行为一致。
+
+---
+
+## 仓库约定
+
+写在最前面，因为这是**每次提交都要自查**的硬性约束：
+
+| 约定 | 说明 |
+|---|---|
+| **不得出现本机相关内容** | 绝对路径（Windows 盘符形式、Unix 用户主目录形式）、本机用户名 / 主机名、个人目录结构、本机专属运行产物路径 —— 一律禁止。改用**相对路径**、环境变量、`~/.npmrc` 这类用户主目录占位，或显式参数 |
+| **不得引用仓库外的本地材料** | 仓库要自解释：clone 下来照着 README 就能跑。文档路径、章节号、需求 / 设计文档的编号引用一律不写；跨仓协作只提**仓库名 + 相对路径 + 环境变量名** |
+| **不得复制平台仓的业务逻辑** | 见上文铁律表：契约、算法、渲染器、令牌、解析器全部来自 `@tripatlas/shared` |
+| **基线快照不得手改** | `src/test/__snapshots__/trip-render-reference.html` 必须由 `node scripts/verify-shared-render.mjs --write` 从渲染器产出。手改会让跨仓门禁失去意义 |
+
+提交前自检：
+
+```bash
+npm run check:hygiene
+```
+
+该脚本会扫描 `src` / `scripts` / `docs` / `README.md` / 根配置 / CI，
+拦截**绝对路径、用户主目录、本机用户名与工作目录标记、本机时间戳，
+以及指向仓库外本地材料的路径、文档章节号引用、旧参考样例文件名**。
+CI 里也会跑这一条。
+
+> 脚本里的禁用模式是**运行时由片段拼出来的** —— 因为脚本自己也要被扫描，
+> 明文写出来会把自己判为违规。改脚本时请保持这一性质。
+
+---
+
+## 跨仓协作
+
+### 与平台仓的分工
+
+```
+tripatlas-platform/                    tripatlas-client/            （本仓库）
+├── packages/shared/                   ├── src/pages/…              页面编排
+│   └── @tripatlas/shared              ├── src/api/client.ts        HTTP 客户端
+│       ├ 契约 / 类型                  ├── src/data/repository.ts   仓储（远端 / 本地）
+│       ├ 算法（金额 / 分摊 / 结算）   ├── src/platform/…           平台适配
+│       ├ 同源渲染器                   ├── src/lib/tripRender.ts     渲染桥（调用共享包）
+│       └ 导入解析器                   └── android/                 Capacitor 原生壳
+└── apps/server + apps/web
+```
+
+依赖方向**单向**：`tripatlas-client → @tripatlas/shared`。
+本仓库不引用平台仓的任何源文件，只通过 npm 包消费。
+
+### 跨仓视觉一致性门禁
+
+同一份参考数据在 **Web 端** 与 **移动端** 渲染出的 HTML 必须 **diff = 0**。
+
+```bash
+npm run verify:visual
+```
+
+机制（三层）：
+
+1. **同源** —— 两端都调用 `@tripatlas/shared` 的 `renderTripHtml`；
+2. **同参** —— 两端用**同一份**参考样例和**同一组迁移参数**
+   （标题 / 年份 / 人数，见 `src/data/fixtures/seed-profile.json`）；
+   迁移器的 `year` 缺省值是当前年份，不显式钉死会让结果随系统时间漂移；
+3. **基线 + 跨仓对拍** —— 本仓库存档基线快照
+   `src/test/__snapshots__/trip-render-reference.html`（**在本仓库内**，运行时不依赖平台仓）；
+   平台仓的 Web 端若也存档了同名基线快照，两者直接逐字节比对。
+
+### 共享包升级
+
+共享包**向后兼容最近 2 个次要版本**。升级流程、门禁 diff ≠ 0 的处理、
+以及客户端用了哪些公开 API，见 [docs/共享包升级指南.md](docs/共享包升级指南.md)。
+
+---
+
+## 文档
+
+| 文档 | 内容 |
+|---|---|
+| [docs/联调指南.md](docs/联调指南.md) | 怎么起平台仓的服务端、怎么在本地/生产 API 之间切换、端口口径、常见问题 |
+| [docs/共享包升级指南.md](docs/共享包升级指南.md) | 共享包升级流程、兼容承诺、门禁 diff ≠ 0 的处理、客户端用了哪些 API |
+| [docs/android-生成指南.md](docs/android-生成指南.md) | 从零生成 Android 原生工程、编译 APK 的环境要求、真机联调要改的两处 |
+
+---
+
+## 当前状态
+
+| 项 | 状态 |
+|---|---|
+| Capacitor 工程化（配置 / 构建 / CI） | ✅ 完成 |
+| 应用壳 + 同构路由表 + 5 类页面 | ✅ 完成 |
+| API 客户端 + 本地降级（Dexie + 参考样例） | ✅ 完成 |
+| 跨仓视觉一致性门禁（diff = 0） | ✅ 完成（`npm run verify:visual`） |
+| Android 原生工程 | ✅ 已生成（`android/`），`cap sync` 通过；**APK 未编译** —— 需 JDK 17+ 与 Android SDK，详见 [docs/android-生成指南.md](docs/android-生成指南.md) |

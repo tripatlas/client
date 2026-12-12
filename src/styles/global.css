@@ -1,0 +1,332 @@
+/**
+ * 全局样式（App 外壳）。
+ * ---------------------------------------------------------------
+ * 【注意】这里**不写任何行程内容样式** —— 行程的视觉完全由
+ * `@tripatlas/shared` 的渲染器 CSS 负责（通过 `TripHtmlView` 以作用域方式注入）。
+ * 本文件只负责：外壳布局、移动端响应式（≤900px 竖向堆叠）、基础重置。
+ */
+
+/* ---------- 基础重置 ---------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: var(--app-bg, #eef2f6);
+  color: var(--app-ink, #1f2933);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+a {
+  color: var(--app-accent, #0f766e);
+}
+
+/* ---------- 应用壳 ---------- */
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.app-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--app-header-height, 52px);
+  padding: 8px 14px;
+  background: var(--app-accent, #0f766e);
+  color: var(--app-accent-ink, #fff);
+  padding-top: max(8px, env(safe-area-inset-top));
+}
+
+.app-header__title {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-header__badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.app-main {
+  flex: 1;
+  padding: 14px;
+  padding-bottom: calc(24px + env(safe-area-inset-bottom));
+}
+
+.app-card {
+  background: var(--app-surface, #fff);
+  border: 1px solid var(--app-line, #dbe3ec);
+  border-radius: var(--app-radius, 12px);
+  padding: 14px;
+  margin-bottom: 12px;
+}
+
+.app-card__title {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.app-muted {
+  color: var(--app-sub, #64748b);
+  font-size: 13px;
+}
+
+.app-error {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: var(--app-danger, #b91c1c);
+}
+
+/* ---------- 按钮 / 表单 ---------- */
+.app-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: var(--app-radius-sm, 8px);
+  background: var(--app-accent, #0f766e);
+  color: var(--app-accent-ink, #fff);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.app-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.app-button--ghost {
+  background: transparent;
+  border-color: var(--app-line, #dbe3ec);
+  color: var(--app-ink, #1f2933);
+}
+
+.app-button--block {
+  width: 100%;
+}
+
+.app-field {
+  display: block;
+  margin-bottom: 12px;
+}
+
+.app-field__label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 13px;
+  color: var(--app-sub, #64748b);
+}
+
+.app-input,
+.app-textarea,
+.app-select {
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--app-line, #dbe3ec);
+  border-radius: var(--app-radius-sm, 8px);
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+
+.app-textarea {
+  min-height: 180px;
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+}
+
+/* ---------- 列表 ---------- */
+.app-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.app-list__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--app-line, #dbe3ec);
+}
+
+.app-list__item:last-child {
+  border-bottom: none;
+}
+
+.app-list__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.app-list__title {
+  font-weight: 600;
+}
+
+.app-truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- Tab（计划详情） ---------- */
+.app-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.app-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.app-tab {
+  flex: 0 0 auto;
+  padding: 8px 14px;
+  border: 1px solid var(--app-line, #dbe3ec);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--app-sub, #64748b);
+  font-size: 14px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.app-tab--active {
+  background: var(--app-accent, #0f766e);
+  border-color: var(--app-accent, #0f766e);
+  color: #fff;
+}
+
+/* ---------- 统计块 ---------- */
+.app-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+}
+
+.app-stat {
+  padding: 10px;
+  border: 1px solid var(--app-line, #dbe3ec);
+  border-radius: var(--app-radius-sm, 8px);
+  background: #fff;
+}
+
+.app-stat__label {
+  font-size: 12px;
+  color: var(--app-sub, #64748b);
+}
+
+.app-stat__value {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+/* ---------- 表格（结算清单） ---------- */
+.app-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.app-table th,
+.app-table td {
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--app-line, #dbe3ec);
+  text-align: left;
+}
+
+.app-table th {
+  font-weight: 600;
+  color: var(--app-sub, #64748b);
+  font-size: 13px;
+}
+
+/* ---------- 行程渲染宿主（消费共享包渲染产物） ---------- */
+.trip-render-host {
+  display: block;
+  overflow-x: auto;
+}
+
+.trip-render-host .trip-map-placeholder {
+  padding: 12px;
+  border: 1px dashed var(--app-line, #dbe3ec);
+  border-radius: var(--app-radius-sm, 8px);
+  background: #fff;
+}
+
+.trip-render-host .trip-map-placeholder__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px dashed #eef2f6;
+  font-size: 13px;
+}
+
+.trip-render-host .trip-map-placeholder__row:last-child {
+  border-bottom: none;
+}
+
+/* ---------- 移动端适配：≤900px 竖向堆叠 ---------- */
+@media (max-width: 900px) {
+  .app-main {
+    padding: 12px;
+  }
+
+  .app-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .app-card {
+    padding: 12px;
+  }
+
+  /* 移动端隐藏宽表格的次要列，改为卡片式纵向阅读 */
+  .app-table--responsive th:nth-child(3),
+  .app-table--responsive td:nth-child(3) {
+    display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .app-stats {
+    grid-template-columns: 1fr;
+  }
+}

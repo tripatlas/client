@@ -1,0 +1,157 @@
+name: ci
+
+# 仓库 B（tripatlas/client）的 CI。
+# ---------------------------------------------------------------
+# 门禁（CI 阻断项）：
+#   ① 安装依赖（开发期走 file: 指向平台仓的本地构建产物）
+#   ② 类型检查（零错误）
+#   ③ 单元测试（含**跨仓视觉一致性门禁**：同一 TripData 的渲染快照 diff = 0）
+#   ④ 生产构建
+#   ⑤ 共享包导入冒烟（能 import 并调用 renderTripHtml）
+#   ⑥ Android：cap sync + assembleDebug（出 debug APK）
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: 类型检查 / 测试 / 构建 / 跨仓视觉门禁
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出仓库 B（客户端）
+        uses: actions/checkout@v4
+        with:
+          repository: tripatlas/client
+          path: tripatlas-client
+
+      - name: 检出平台仓（共享包宿主）
+        uses: actions/checkout@v4
+        with:
+          repository: tripatlas/platform
+          path: tripatlas-platform
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tripatlas-client/package-lock.json
+
+      - name: 安装平台仓的依赖（共享包构建需要）
+        working-directory: tripatlas-platform
+        run: npm ci
+
+      - name: 构建共享包并打成 tarball
+        working-directory: tripatlas-platform
+        run: |
+          npm run build --prefix packages/shared
+          npm pack --prefix packages/shared --pack-destination "$RUNNER_TEMP"
+
+      - name: 安装客户端依赖（共享包装本地 tarball，模拟 registry 安装）
+        working-directory: tripatlas-client
+        run: |
+          npm ci --ignore-scripts
+          npm install --no-save --no-package-lock "$RUNNER_TEMP"/tripatlas-shared-*.tgz
+
+      - name: 类型检查
+        working-directory: tripatlas-client
+        run: npm run typecheck
+
+      - name: 仓库卫生检查（禁本机路径 / 仓库外本地材料引用）
+        working-directory: tripatlas-client
+        run: npm run check:hygiene
+
+      - name: 单元测试（含跨仓视觉一致性门禁）
+        working-directory: tripatlas-client
+        run: npm test
+
+      - name: 跨仓视觉一致性门禁（单独跑一次，失败信息更醒目）
+        working-directory: tripatlas-client
+        run: npm run verify:visual
+
+      - name: 共享包导入冒烟
+        working-directory: tripatlas-client
+        run: npm run verify:shared
+
+      - name: 跨仓对拍（Web 端快照 vs 客户端快照，仅 CI 两个仓都在时跑）
+        working-directory: tripatlas-client
+        run: node scripts/verify-cross-repo.mjs "$GITHUB_WORKSPACE/tripatlas-platform"
+
+      - name: 构建
+        working-directory: tripatlas-client
+        run: npm run build
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: tripatlas-client-dist
+          path: tripatlas-client/dist
+          retention-days: 7
+
+  android:
+    name: Android assembleDebug
+    runs-on: ubuntu-latest
+    needs: check
+    steps:
+      - name: 检出仓库 B（客户端）
+        uses: actions/checkout@v4
+        with:
+          repository: tripatlas/client
+          path: tripatlas-client
+
+      - name: 检出平台仓（共享包宿主）
+        uses: actions/checkout@v4
+        with:
+          repository: tripatlas/platform
+          path: tripatlas-platform
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tripatlas-client/package-lock.json
+
+      - name: 安装平台仓的依赖并把共享包打成 tarball
+        working-directory: tripatlas-platform
+        run: |
+          npm ci
+          npm run build --prefix packages/shared
+          npm pack --prefix packages/shared --pack-destination "$RUNNER_TEMP"
+
+      - name: 安装客户端依赖（共享包装本地 tarball，模拟 registry 安装）
+        working-directory: tripatlas-client
+        run: |
+          npm ci --ignore-scripts
+          npm install --no-save --no-package-lock "$RUNNER_TEMP"/tripatlas-shared-*.tgz
+
+      - name: 构建 web 资产
+        working-directory: tripatlas-client
+        run: npm run build
+
+      - name: 生成 / 同步 Android 工程
+        working-directory: tripatlas-client
+        run: |
+          if [ ! -d android ]; then npx cap add android; fi
+          npx cap sync android
+
+      - name: 编译 debug APK
+        working-directory: tripatlas-client/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: 上传 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: tripatlas-client-debug-apk
+          path: tripatlas-client/android/app/build/outputs/apk/debug/*.apk
+          retention-days: 7

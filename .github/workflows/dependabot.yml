@@ -1,0 +1,22 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: '/'
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      react:
+        patterns:
+          - 'react'
+          - 'react-dom'
+          - 'react-router-dom'
+      capacitor:
+        patterns:
+          - '@capacitor/*'
+      tooling:
+        patterns:
+          - 'vite'
+          - 'vitest'
+          - 'typescript'
+          - '@vitejs/*'
