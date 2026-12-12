@@ -10,6 +10,7 @@
  * |---|---|---|
  * | `/login` | 登录 | 公开 |
  * | `/plans` | 计划列表 | 登录 |
+ * | `/plans/new` | 新建计划 | 登录 |
  * | `/plans/:planId` | 计划详情（重定向到 itinerary） | 成员 |
  * | `/plans/:planId/itinerary` | 行程 Tab | 成员 |
  * | `/plans/:planId/expenses` | 记账 Tab | 成员（写需 C05） |
@@ -25,6 +26,7 @@ import { ImportPage } from './pages/ImportPage';
 import { ItineraryTab } from './pages/ItineraryTab';
 import { ExpenseTab } from './pages/ExpenseTab';
 import { LoginPage } from './pages/LoginPage';
+import { NewPlanPage } from './pages/NewPlanPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { PlanDetailPage } from './pages/PlanDetailPage';
 import { PlanListPage } from './pages/PlanListPage';
@@ -75,6 +77,7 @@ export const routes: RouteObject[] = [
     children: [
       { index: true, element: <Navigate to="/plans" replace /> },
       { path: 'plans', element: <PlanListPage /> },
+      { path: 'plans/new', element: <NewPlanPage /> },
       {
         path: 'plans/:planId',
         element: <PlanDetailPage />,

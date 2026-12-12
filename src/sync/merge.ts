@@ -1,7 +1,7 @@
 /**
  * 本地数据合并（本地模式 → 服务端计划）。
  * ---------------------------------------------------------------
- * 【要解决的问题】用户在本地模式下记了账（或用了内置演示数据），
+ * 【要解决的问题】用户在本地模式下记了账，
  * 之后才在登录页连上服务端。若不合并，这些账单就只留在设备里 ——
  * 换机 / 清缓存即永久丢失，且服务端的团队账目永远少这几笔。
  *
@@ -21,7 +21,7 @@
  * 同一笔账被推两遍。`merge_state` 只加字段、不建索引，因此**不需要 Dexie 升级**。
  */
 import type { TripAtlasLocalDb } from '../db/local';
-import { localDb, LOCAL_PLAN_ID } from '../db/local';
+import { localDb } from '../db/local';
 import { enqueue } from './outbox';
 
 /** 一条待合并的本地账单（UI 直接消费）。 */
@@ -95,14 +95,23 @@ export async function countMergeCandidates(db: TripAtlasLocalDb = localDb): Prom
 /**
  * 列出本地成员（合并映射的左侧）。
  *
+ * 【为什么跨计划聚合】本地可以有多个计划（用户自己建的），待合并账单可能来自
+ * 其中任意一个；只取某一个固定计划会漏掉其它计划的成员，导致映射不全。
+ * 同一成员 id 只保留一条。
+ *
  * @param db 本地库
  * @returns 本地成员（含展示名）
  */
 export async function listLocalMembers(
   db: TripAtlasLocalDb = localDb,
 ): Promise<Array<{ id: string; display_name: string }>> {
-  const rows = await db.members.where('plan_id').equals(LOCAL_PLAN_ID).toArray();
-  return rows.map((row) => ({ id: row.member.id, display_name: row.member.display_name }));
+  const rows = await db.members.toArray();
+  const seen = new Map<string, { id: string; display_name: string }>();
+  for (const row of rows) {
+    if (seen.has(row.member.id)) continue;
+    seen.set(row.member.id, { id: row.member.id, display_name: row.member.display_name });
+  }
+  return [...seen.values()];
 }
 
 /**

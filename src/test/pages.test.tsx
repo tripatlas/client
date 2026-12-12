@@ -18,7 +18,7 @@ import { SettlementPanel } from '../components/SettlementPanel';
 import { ItineraryTab } from '../pages/ItineraryTab';
 import type { PlanDetail } from '../api/types';
 import type { PlanDetailContext } from '../pages/PlanDetailPage';
-import { buildSeedTrip } from '../db/local';
+import { buildSeedTrip } from './fixtures/seed';
 
 /** 构造一个计划详情（数据来自共享包迁移结果）。 */
 function buildPlan(): PlanDetail {

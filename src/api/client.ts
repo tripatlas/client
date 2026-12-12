@@ -18,6 +18,7 @@ import type { ImportIssue } from '@tripatlas/shared/parser';
 import { getApiBaseUrl } from '../config/connection';
 import type { SyncMutation, SyncPullResponse, SyncPushResponse } from '../sync/types';
 import type {
+  CreatePlanInput,
   CreateShareLinkInput,
   ImportRequestInput,
   ImportResult,
@@ -274,6 +275,52 @@ export class ApiClient {
   async listPlans(): Promise<PlanSummary[]> {
     const payload = await this.request<PlanSummary[] | { plans: PlanSummary[] }>('/api/plans');
     return Array.isArray(payload) ? payload : (payload.plans ?? []);
+  }
+
+  /**
+   * 新建计划（服务端建计划 + owner 成员）。
+   *
+   * 入参字段名与服务端 `planFormSchema` 对齐（`start_date` / `end_date` / `headcount`），
+   * 返回值是 `PlanView`，这里只取列表需要的摘要字段。
+   *
+   * @param input 计划入参
+   * @returns 计划摘要
+   */
+  async createPlan(input: CreatePlanInput): Promise<PlanSummary> {
+    const body = {
+      name: input.name,
+      ...(input.origin ? { origin: input.origin } : {}),
+      ...(input.destinations && input.destinations.length > 0
+        ? { destinations: input.destinations }
+        : {}),
+      ...(input.headcount ? { headcount: input.headcount } : {}),
+      ...(input.start_date ? { start_date: input.start_date } : {}),
+      ...(input.end_date ? { end_date: input.end_date } : {}),
+      ...(input.days ? { days: input.days } : {}),
+    };
+    const plan = await this.request<{
+      id: string;
+      name: string;
+      subtitle?: string | null;
+      origin?: string | null;
+      destinations?: string[];
+      headcount?: number | null;
+      status?: string;
+      created_at: string;
+      updated_at: string;
+    }>('/api/plans', { method: 'POST', json: body });
+    return {
+      id: plan.id,
+      name: plan.name,
+      ...(plan.subtitle ? { subtitle: plan.subtitle } : {}),
+      ...(plan.origin ? { origin: plan.origin } : {}),
+      destinations: plan.destinations ?? [],
+      ...(typeof plan.headcount === 'number' ? { headcount: plan.headcount } : {}),
+      headcount_pending: 0,
+      status: plan.status === 'archived' ? 'archived' : 'active',
+      created_at: plan.created_at,
+      updated_at: plan.updated_at,
+    };
   }
 
   /** 计划详情（含最新行程版本）。 */

@@ -14,7 +14,7 @@
  * 比对项：
  * 1. 平台仓 Web 端的基线快照  vs  本仓基线快照  → 逐字节相同（diff = 0）
  * 2. 平台仓的参考样例         vs  本仓参考样例  → 逐字节相同
- * 3. 平台仓 Web 端的迁移参数   vs  本仓演示数据画像 → 标题 / 年份 / 人数一致
+ * 3. 平台仓 Web 端的迁移参数   vs  本仓参考行程画像 → 标题 / 年份 / 人数一致
  * 4. 平台仓 Web 端确实消费同一个 `renderTripHtml`（同源断言）
  *
  * 退出码：0 全部通过；1 有不一致。
@@ -140,11 +140,11 @@ const clientProfile = readTextOrNull(
   path.join(CLIENT_ROOT, 'src', 'data', 'fixtures', 'seed-profile.json'),
 );
 const platformSeed = readTextOrNull(
-  path.join(platformRoot, 'apps', 'web', 'src', 'data', 'seed.ts'),
+  path.join(platformRoot, 'apps', 'web', 'src', 'data', 'referenceTrip.ts'),
 );
 
 if (!clientProfile || !platformSeed) {
-  record('迁移参数', false, '演示数据画像或平台仓 Web 端种子数据缺失');
+  record('迁移参数', false, '参考行程画像或平台仓 Web 端参考行程构造器缺失');
 } else {
   const profile = JSON.parse(clientProfile);
   // 引号风格容错：单双引号都接受，避免平台仓改格式化就把门禁打红。
@@ -168,7 +168,7 @@ if (!clientProfile || !platformSeed) {
 //   ① 基线哈希等于双方约定的常量（防止有人同时改两边却不知情）；
 //   ② 平台仓 Web 端存在**基线生成脚本**（保证基线是渲染器产出，不是手写）。
 const EXPECTED_BASELINE_SHA256 =
-  '9231fe3e0597a226328e2d5b7e7ceb52500690730321c4cecc7ada022e563456';
+  '7978f3e397ca25888c88eaa9cc4699858d06958073df935e43eb2cacb9066cc9';
 
 if (clientBaseline) {
   const actual = sha256(clientBaseline);

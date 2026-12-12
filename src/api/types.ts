@@ -42,6 +42,24 @@ export interface PlanSummary {
   updated_at: string;
 }
 
+/** 新建计划的入参（本地模式与远端模式共用）。 */
+export interface CreatePlanInput {
+  /** 计划名称（必填）。 */
+  name: string;
+  /** 出发地。 */
+  origin?: string;
+  /** 目的地列表。 */
+  destinations?: string[];
+  /** 出行人数（≥ 1，缺省 1）。 */
+  headcount?: number;
+  /** 出发日期（YYYY-MM-DD，可空）。 */
+  start_date?: string;
+  /** 返回日期（YYYY-MM-DD，可空）。 */
+  end_date?: string;
+  /** 天数（不填则按起止日期推算，仍算不出则 0）。 */
+  days?: number;
+}
+
 /** 计划详情。 */
 export interface PlanDetail extends PlanSummary {
   /** 当前用户的计划级能力清单（C01–C15）。 */

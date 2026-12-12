@@ -12,7 +12,7 @@ import { renderTripFragment, renderTripHtml } from '@tripatlas/shared/renderer';
 
 import { buildTripArtifacts, extractBodyContent, TRIP_SCOPE } from '../lib/tripRender';
 import { scopeCss } from '../lib/cssScope';
-import { buildSeedTrip } from '../db/local';
+import { buildSeedTrip } from './fixtures/seed';
 
 /** 渲染器 CSS 块（与共享包产物的结构一致）。 */
 const CSS_BLOCK = /<style[^>]*id="trip-css"[^>]*>[\s\S]*?<\/style>/g;

@@ -6,21 +6,23 @@
  * | 实现 | 触发条件 | 数据来源 |
  * |---|---|---|
  * | `RemoteRepository` | 已在登录页连接服务端（远端模式） | 平台仓的 HTTP API |
- * | `LocalRepository`  | 未连接服务端（本地模式）/ 用户选择跳过 | Dexie（IndexedDB）+ 内置 fixture |
+ * | `LocalRepository`  | 未连接服务端（本地模式）/ 用户选择跳过 | Dexie（IndexedDB），空库起步 |
  *
  * 【模式是运行时可变的】用户可以在登录页随时换服务端或退回本地模式，
  * 因此 `getRepository()` 会跟着**连接版本号**重建单例 —— 页面里每次
  * 调用它都能拿到与当前连接一致的实现。
  *
  * 【边界】仓储层只搬运数据；金额、分摊、结算、阶段、渲染**一律**来自
- * `@tripatlas/shared`，本地模式也不例外（种子账单的份额用共享包的 `splitEqual` 生成）。
+ * `@tripatlas/shared`，本地模式也不例外（账单份额用共享包的 `splitEqual` 生成）。
  */
+import { CONTRACT_VERSION, RENDERER_VERSION } from '@tripatlas/shared/contract';
 import type { Expense, Member, ShareLink, TripData } from '@tripatlas/shared/types';
 import { parseImport } from '@tripatlas/shared/parser';
 import { splitEqual } from '@tripatlas/shared/split';
 
 import { ApiClient, ApiError } from '../api/client';
 import type {
+  CreatePlanInput,
   CreateShareLinkInput,
   ImportRequestInput,
   ImportResult,
@@ -35,11 +37,13 @@ import {
   getRuntimeMode,
   type RuntimeMode,
 } from '../config/connection';
-import { ensureSeeded, localDb, type TripAtlasLocalDb } from '../db/local';
+import { localDb, type TripAtlasLocalDb } from '../db/local';
 import { getSessionToken, getSessionUserId } from '../state/sessionStore';
 import { getAppSyncEngine } from '../sync/index';
 import { enqueue } from '../sync/outbox';
 import { expenseFromOutboxRow } from '../sync/overlay';
+
+export type { CreatePlanInput };
 
 /** 新建账单的入参（金额单位为**分**，且必须是安全整数 —— 超过即拒绝）。 */
 export interface CreateExpenseInput {
@@ -73,6 +77,13 @@ export interface TripRepository {
   listPlans(): Promise<PlanSummary[]>;
   /** 计划详情。 */
   getPlan(planId: string): Promise<PlanDetail>;
+  /**
+   * 新建计划。
+   *
+   * 本地模式：直接写 Dexie（同时建 owner 成员 + 空行程骨架）；
+   * 远端模式：`POST /api/plans`，由服务端建计划与成员。
+   */
+  createPlan(input: CreatePlanInput): Promise<PlanSummary>;
   /** 行程数据。 */
   getItinerary(planId: string): Promise<TripData>;
   /** 成员列表。 */
@@ -175,6 +186,11 @@ export class RemoteRepository implements TripRepository {
   getPlan(planId: string): Promise<PlanDetail> {
     return this.client.getPlan(planId);
   }
+
+  createPlan(input: CreatePlanInput): Promise<PlanSummary> {
+    return this.client.createPlan(input);
+  }
+
 
   getItinerary(planId: string): Promise<TripData> {
     return this.client.getItinerary(planId);
@@ -345,13 +361,13 @@ export class RemoteRepository implements TripRepository {
 
 /* ── 本地实现 ───────────────────────────────────────────── */
 
-/** 本地演示邮箱（`SessionUser.email` 是可选的，这里单独常量避免默认参数变成 undefined）。 */
+/** 本地身份邮箱（`SessionUser.email` 是可选的，这里单独常量避免默认参数变成 undefined）。 */
 const LOCAL_EMAIL = 'local@tripatlas.dev';
 
-/** 本地演示用户。 */
+/** 本地身份（本机自用，没有账号体系，也没有任何预置数据）。 */
 const LOCAL_USER: SessionUser = {
   id: 'local-user-owner',
-  display_name: '本地演示用户',
+  display_name: '本机用户',
   email: LOCAL_EMAIL,
   platform_role: 'user',
 };
@@ -363,9 +379,9 @@ const LOCAL_TOKEN_PREFIX = 'local-session:';
  * 构造本地模式会话（**不需要账号密码**）。
  *
  * 本地模式是「离线自用」：数据只在设备上，没有可校验的身份主体，
- * 因此这里直接给一个本地演示身份。真正的身份校验只发生在连接服务端时。
+ * 因此这里直接给一个本机身份。真正的身份校验只发生在连接服务端时。
  *
- * @param email 可选的展示用邮箱（缺省用本地演示邮箱）
+ * @param email 可选的展示用邮箱（缺省用本机身份邮箱）
  * @returns 登录响应（合成令牌 + 本地用户）
  */
 export function createLocalSession(email: string = LOCAL_EMAIL): LoginResponse {
@@ -380,10 +396,6 @@ export class LocalRepository implements TripRepository {
 
   constructor(db: TripAtlasLocalDb = localDb) {
     this.db = db;
-  }
-
-  private async ready(): Promise<void> {
-    await ensureSeeded(this.db);
   }
 
   async login(email: string, password: string): Promise<LoginResponse> {
@@ -401,13 +413,11 @@ export class LocalRepository implements TripRepository {
   }
 
   async listPlans(): Promise<PlanSummary[]> {
-    await this.ready();
     const rows = await this.db.plans.toArray();
     return rows.map((row) => toPlanSummary(row));
   }
 
   async getPlan(planId: string): Promise<PlanDetail> {
-    await this.ready();
     const row = await this.db.plans.get(planId);
     if (!row) throw new Error('计划不存在');
     return { ...toPlanSummary(row), capabilities: row.capabilities, itinerary: row.itinerary };
@@ -418,14 +428,77 @@ export class LocalRepository implements TripRepository {
     return plan.itinerary;
   }
 
+  /**
+   * 新建本地计划。
+   *
+   * 【为什么必须能建】产品**不预置任何演示计划**，本地库从空开始；
+   * 没有这个入口，用户第一次进来就没有任何可操作的对象。
+   *
+   * 【建什么】计划行 + owner 成员 + **空行程骨架**（`days: []`，不含任何
+   * 地点/账单/预算）—— 行程内容由用户导入，账单由用户自己记。
+   *
+   * @param input 计划入参
+   * @returns 计划摘要
+   */
+  async createPlan(input: CreatePlanInput): Promise<PlanSummary> {
+    const name = input.name.trim();
+    if (!name) throw new Error('请填写计划名称');
+
+    const now = new Date().toISOString();
+    const id = `local-plan-${Date.now()}`;
+    const headcount = input.headcount && input.headcount > 0 ? Math.floor(input.headcount) : 1;
+    const days = resolveDays(input);
+    const itinerary = buildEmptyItinerary({ ...input, name, headcount, days });
+
+    const owner: Member = {
+      id: `local-member-${id}`,
+      user_id: LOCAL_USER.id,
+      plan_id: id,
+      display_name: '我',
+      role: 'owner',
+      contact: 'none',
+      joined_at: now,
+      status: 'active',
+    };
+
+    await this.db.transaction('rw', [this.db.plans, this.db.members], async () => {
+      await this.db.plans.put({
+        id,
+        name,
+        subtitle: itinerary.subtitle,
+        origin: itinerary.meta.origin,
+        destinations: itinerary.meta.destinations,
+        headcount,
+        status: 'active',
+        created_at: now,
+        updated_at: now,
+        capabilities: ['C01', 'C02', 'C03', 'C05', 'C08', 'C10', 'C12', 'C13'],
+        itinerary,
+      });
+      await this.db.members.put({ id: owner.id, plan_id: id, member: owner });
+    });
+
+    return {
+      id,
+      name,
+      subtitle: itinerary.subtitle,
+      origin: itinerary.meta.origin,
+      destinations: itinerary.meta.destinations,
+      headcount,
+      headcount_pending: 0,
+      status: 'active',
+      created_at: now,
+      updated_at: now,
+    };
+  }
+
+
   async listMembers(planId: string): Promise<Member[]> {
-    await this.ready();
     const rows = await this.db.members.where('plan_id').equals(planId).toArray();
     return rows.map((row) => row.member);
   }
 
   async listExpenses(planId: string): Promise<Expense[]> {
-    await this.ready();
     const rows = await this.db.expenses.where('plan_id').equals(planId).toArray();
     return rows
       .map((row) => row.expense)
@@ -434,14 +507,12 @@ export class LocalRepository implements TripRepository {
 
   async createExpense(planId: string, input: CreateExpenseInput): Promise<Expense> {
     assertExpenseInput(input);
-    await this.ready();
     const expense = buildExpense(`local-expense-${Date.now()}`, input);
     await this.db.expenses.put({ id: expense.id, plan_id: planId, expense });
     return expense;
   }
 
   async createShareLink(planId: string, input: CreateShareLinkInput): Promise<ShareLink> {
-    await this.ready();
     const id = `local-share-${planId}-${Date.now()}`;
     const link: ShareLink = {
       id,
@@ -460,7 +531,6 @@ export class LocalRepository implements TripRepository {
   }
 
   async getPublicShare(token: string, password?: string): Promise<PublicSharePayload> {
-    await this.ready();
     const shareRow = await this.db.shares.where('token').equals(token).first();
     if (!shareRow) throw new Error('分享链接不存在或已失效');
     if (shareRow.link.revoked) throw new Error('分享链接已撤销');
@@ -493,7 +563,6 @@ export class LocalRepository implements TripRepository {
   }
 
   async importItinerary(planId: string, input: ImportRequestInput): Promise<ImportResult> {
-    await this.ready();
     const result = parseImport(input.payload);
     if (!result.payload) {
       throw new Error(`导入失败（${result.level}）：未解析出可导入的行程数据`);
@@ -507,6 +576,76 @@ export class LocalRepository implements TripRepository {
     });
     return { version_id: `local-version-${Date.now()}`, issues: result.issues };
   }
+}
+
+/**
+ * 按起止日期推算天数（与平台 Web 端 `daysBetween()` 同口径：首尾都算）。
+ *
+ * @param input 计划入参
+ * @returns 天数（推算不出时为 0）
+ */
+function resolveDays(input: CreatePlanInput): number {
+  if (typeof input.days === 'number' && Number.isFinite(input.days) && input.days > 0) {
+    return Math.floor(input.days);
+  }
+  if (!input.start_date || !input.end_date) return 0;
+  const start = Date.parse(`${input.start_date}T00:00:00Z`);
+  const end = Date.parse(`${input.end_date}T00:00:00Z`);
+  if (Number.isNaN(start) || Number.isNaN(end) || end < start) return 0;
+  return Math.round((end - start) / 86400000) + 1;
+}
+
+/**
+ * 构造一份**空行程骨架**。
+ *
+ * 【红线】这里只构造空数据（`days` / `places` / `budget_items` 全空），
+ * 不实现任何业务规则；行程内容只能来自用户导入。
+ *
+ * @param input 计划入参（name / headcount / days 已规整）
+ * @returns 空 `TripData`
+ */
+function buildEmptyItinerary(input: {
+  name: string;
+  origin?: string;
+  destinations?: string[];
+  start_date?: string;
+  end_date?: string;
+  headcount: number;
+  days: number;
+}): TripData {
+  const destinations = input.destinations ?? [];
+  const days = input.days;
+  const origin = input.origin ?? '';
+  const range =
+    input.start_date && input.end_date ? `${input.start_date} ~ ${input.end_date}` : '日期待定';
+  return {
+    contract_version: CONTRACT_VERSION,
+    renderer_version: RENDERER_VERSION,
+    title: input.name,
+    subtitle: [origin, destinations.join(' · '), `${days || '待定'} 天`, range]
+      .filter((part) => part !== '')
+      .join(' · '),
+    meta: {
+      travelers: input.headcount,
+      origin,
+      destinations: [...destinations],
+      date_from: input.start_date ?? '',
+      date_to: input.end_date ?? '',
+      days,
+      nights: days > 0 ? days - 1 : 0,
+    },
+    overview: { kpis: [], route: [], decisions: [] },
+    stays: [],
+    reminders: [],
+    days: [],
+    places: [],
+    place_infos: {},
+    ratings: {},
+    meals: {},
+    segments: [],
+    transit_details: {},
+    budget_items: [],
+  };
 }
 
 /** 本地计划行 → 计划摘要。 */

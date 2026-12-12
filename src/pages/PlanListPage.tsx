@@ -42,7 +42,14 @@ export function PlanListPage(): JSX.Element {
   });
 
   return (
-    <AppShell title="我的计划">
+    <AppShell
+      title="我的计划"
+      actions={
+        <Link className="app-button app-button--ghost" to="/plans/new" data-testid="create-plan-entry">
+          新建
+        </Link>
+      }
+    >
       <LocalDataMerge />
       {isPending ? <p className="app-muted">加载中…</p> : null}
       {isError ? (
@@ -55,8 +62,8 @@ export function PlanListPage(): JSX.Element {
           title="还没有计划"
           description="创建第一个旅行计划，然后导入 AI 生成的行程。"
           action={
-            <Link className="app-button" to="/plans">
-              前往计划
+            <Link className="app-button" to="/plans/new" data-testid="create-plan-empty">
+              ＋ 新建计划
             </Link>
           }
         />

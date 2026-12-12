@@ -80,7 +80,7 @@ npm run dev          # → http://localhost:5174
 
 | 用法 | 操作 | 数据在哪 |
 |---|---|---|
-| 本地模式 | 登录页点「**跳过，本地使用**」（不需要账号） | 本机 Dexie（IndexedDB）+ 内置参考样例，完全离线 |
+| 本地模式 | 登录页点「**跳过，本地使用**」（不需要账号） | 本机 Dexie（IndexedDB），**从空开始**，完全离线 |
 | 连接服务端 | 登录页填**服务端地址**（如 `192.168.1.10:8080`）+ 邮箱密码 | 平台仓的数据库 |
 
 服务端地址在**运行时**输入并保存在本机，换服务端不需要重新打包；
@@ -115,7 +115,7 @@ npm run dev          # → http://localhost:5174
 
 | 输入 | 模式 | 行为 |
 |---|---|---|
-| 不填（点「跳过，本地使用」） | 本地 | Dexie + 内置参考样例，离线可用 |
+| 不填（点「跳过，本地使用」） | 本地 | Dexie 本地库，离线可用（首次进入是空列表，先新建计划） |
 | `localhost:8080` / `192.168.1.10:8080` | 远端（本机 / 局域网） | 走平台仓的 API，自动补 `http://` |
 | `https://api.example.dev` | 远端（生产） | 生产 API |
 
@@ -173,8 +173,8 @@ tripatlas-client/
 │   │   ├── repository.ts              # 仓储抽象：RemoteRepository / LocalRepository
 │   │   └── fixtures/
 │   │       ├── reference-sample.json  # 参考样例（与平台仓逐字节一致，门禁校验 sha256）
-│   │       └── seed-profile.json      # 演示数据画像（标题 / 年份 / 人数，两端必须一致）
-│   ├── db/local.ts                    # Dexie 本地库 + 种子数据（份额用共享包 splitEqual）
+│   │       └── seed-profile.json      # 参考行程画像（标题 / 年份 / 人数，两端必须一致）
+│   ├── db/local.ts                    # Dexie 本地库（只定义表结构，不预置数据）
 │   ├── state/sessionStore.ts          # zustand 会话（持久化到 localStorage）
 │   ├── state/useConnection.ts         # 订阅连接变化（useSyncExternalStore）
 │   ├── sync/

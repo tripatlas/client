@@ -9,7 +9,8 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { TripAtlasLocalDb, ensureSeeded } from '../db/local';
+import { TripAtlasLocalDb } from '../db/local';
+import { seedTestData } from './fixtures/seed';
 import { clearExpenseCache } from '../sync';
 import {
   countMergeCandidates,
@@ -32,7 +33,7 @@ const created: TripAtlasLocalDb[] = [];
 async function seededDb(): Promise<TripAtlasLocalDb> {
   const db = createTestDb();
   created.push(db);
-  await ensureSeeded(db);
+  await seedTestData(db);
   return db;
 }
 

@@ -31,6 +31,7 @@ describe('路由表', () => {
     for (const expected of [
       '/login',
       '/plans',
+      '/plans/new',
       '/plans/:planId',
       '/plans/:planId/itinerary',
       '/plans/:planId/expenses',
