@@ -112,3 +112,54 @@ describe('登录页', () => {
     expect(useSessionStore.getState().token).toBeNull();
   });
 });
+
+describe('登录页的注册入口', () => {
+  it('注册成功后保存地址并进入 App', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ token: 'register-token', user: { id: 'u2', display_name: '新同事' } }), {
+        status: 201,
+      }),
+    );
+    vi.stubGlobal('fetch', fetchImpl);
+    const router = renderLogin();
+
+    fireEvent.click(screen.getByRole('tab', { name: '注册' }));
+    fireEvent.change(screen.getByLabelText('服务端地址'), { target: { value: '192.168.1.10:8080' } });
+    fireEvent.change(screen.getByLabelText('昵称'), { target: { value: '新同事' } });
+    fireEvent.change(screen.getByLabelText('邮箱'), { target: { value: 'new@b.com' } });
+    fireEvent.change(screen.getByLabelText('密码'), { target: { value: 'password-123' } });
+    fireEvent.change(screen.getByLabelText('确认密码'), { target: { value: 'password-123' } });
+    fireEvent.click(screen.getByRole('button', { name: '注册并登录' }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/plans'));
+    expect(useSessionStore.getState().token).toBe('register-token');
+    expect(getConnection()).toMatchObject({ mode: 'remote', base_url: 'http://192.168.1.10:8080' });
+
+    const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://192.168.1.10:8080/api/auth/register');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      email: 'new@b.com',
+      display_name: '新同事',
+    });
+  });
+
+  it('两次密码不一致时不发请求，并给出提示', async () => {
+    const fetchImpl = vi.fn();
+    vi.stubGlobal('fetch', fetchImpl);
+    const router = renderLogin();
+
+    fireEvent.click(screen.getByRole('tab', { name: '注册' }));
+    fireEvent.change(screen.getByLabelText('服务端地址'), { target: { value: '192.168.1.10:8080' } });
+    fireEvent.change(screen.getByLabelText('昵称'), { target: { value: '手滑' } });
+    fireEvent.change(screen.getByLabelText('邮箱'), { target: { value: 'typo@b.com' } });
+    fireEvent.change(screen.getByLabelText('密码'), { target: { value: 'password-123' } });
+    fireEvent.change(screen.getByLabelText('确认密码'), { target: { value: 'password-456' } });
+    fireEvent.click(screen.getByRole('button', { name: '注册并登录' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('两次输入的密码不一致');
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(router.state.location.pathname).toBe('/login');
+  });
+});

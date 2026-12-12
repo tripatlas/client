@@ -246,6 +246,23 @@ export class ApiClient {
     });
   }
 
+  /**
+   * 注册（邮箱 + 密码 + 昵称）。
+   *
+   * 服务端在注册成功时**直接签发会话**，因此返回值与登录同形。
+   * 角色不可由客户端指定：新账号一律普通用户，超管只能由服务端授予。
+   *
+   * @param input 注册入参
+   * @returns 会话令牌与当前用户
+   */
+  async register(input: { email: string; password: string; display_name: string }): Promise<LoginResponse> {
+    return this.request<LoginResponse>('/api/auth/register', {
+      method: 'POST',
+      json: input,
+      token: null,
+    });
+  }
+
   /** 读取当前用户（用于校验会话是否仍有效）。 */
   async getMe(token?: string | null): Promise<SessionUser> {
     return this.request<SessionUser>('/api/me', { token });
