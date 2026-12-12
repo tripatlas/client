@@ -17,6 +17,7 @@ import { EmptyState } from '../components/EmptyState';
 import { EXPENSE_CATEGORIES, PAYMENT_METHODS } from '@tripatlas/shared/constants';
 import { formatCents } from '@tripatlas/shared/money';
 import { getRepository, type CreateExpenseInput } from '../data/repository';
+import { useSessionStore } from '../state/sessionStore';
 import { formatDate, parseYuanToCents } from '../lib/format';
 import { isPendingExpenseId } from '../sync/overlay';
 import type { PlanDetailContext } from './PlanDetailPage';
@@ -48,6 +49,13 @@ export function ExpenseTab(): JSX.Element {
   const expenses = useMemo(() => expensesQuery.data ?? [], [expensesQuery.data]);
   const members = useMemo(() => membersQuery.data ?? [], [membersQuery.data]);
 
+  /** 当前用户在本计划里的成员 id（`Member.id`，不是平台用户 id）。 */
+  const userId = useSessionStore((state) => state.user?.id ?? null);
+  const myMemberId = useMemo(
+    () => members.find((member) => member.user_id === userId)?.id,
+    [members, userId],
+  );
+
   const createMutation = useMutation({
     mutationFn: (input: CreateExpenseInput) => repository.createExpense(plan.id, input),
     onSuccess: () => {
@@ -76,11 +84,27 @@ export function ExpenseTab(): JSX.Element {
     );
   }
 
-  const nameOf = (memberId: string): string =>
-    members.find((member) => member.id === memberId)?.display_name ?? memberId;
+  /**
+   * 成员 id → 显示名。
+   *
+   * 【为什么不再兜底成 id】成员 id 形如 `local-member-xxx` / `mem_xxx`，
+   * 直接显示就是「分摊里出现英文」。id 对不上时按 `user_id` 再找一次，
+   * 仍然找不到才显示「未知成员」。
+   */
+  const nameOf = (memberId: string): string => {
+    const byId = members.find((member) => member.id === memberId);
+    if (byId) return byId.display_name;
+    const byUser = members.find((member) => member.user_id === memberId);
+    return byUser?.display_name ?? '未知成员';
+  };
 
   return (
     <>
+      {/* 优先团队：先看「每人净额 / 最少转账」，再看逐笔明细 */}
+      {expenses.length > 0 ? (
+        <SettlementPanel expenses={expenses} members={members} currentMemberId={myMemberId} />
+      ) : null}
+
       <div className="app-card">
         <div className="app-card__header">
           <h2 className="app-card__title">账单明细</h2>
@@ -120,8 +144,10 @@ export function ExpenseTab(): JSX.Element {
                     ) : null}
                   </div>
                   <div className="app-muted">
-                    {formatDate(expense.occurred_on)} · {nameOf(expense.payer_id)} 付款 ·{' '}
-                    {expense.payment_method}
+                    {formatDate(expense.occurred_on)} · {nameOf(expense.payer_id)} 付款
+                    {expense.payment_method && expense.payment_method !== '未指定'
+                      ? ` · ${expense.payment_method}`
+                      : ''}
                   </div>
                   {expense.note ? <div className="app-muted">{expense.note}</div> : null}
                 </div>
@@ -131,7 +157,6 @@ export function ExpenseTab(): JSX.Element {
         )}
       </div>
 
-      {expenses.length > 0 ? <SettlementPanel expenses={expenses} members={members} /> : null}
     </>
   );
 }
@@ -158,7 +183,7 @@ function ExpenseForm({ members, submitting, error, onSubmit }: ExpenseFormProps)
   const [amountText, setAmountText] = useState('');
   const [occurredOn, setOccurredOn] = useState(today());
   const [category, setCategory] = useState<string>(EXPENSE_CATEGORIES[0]);
-  const [paymentMethod, setPaymentMethod] = useState<string>(PAYMENT_METHODS[0]);
+  const [paymentMethod, setPaymentMethod] = useState<string>('未指定');
   const [payerId, setPayerId] = useState<string>(members[0]?.id ?? '');
   const [participants, setParticipants] = useState<string[]>(members.map((member) => member.id));
   const [note, setNote] = useState('');

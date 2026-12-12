@@ -102,25 +102,3 @@ export function scopeCss(css: string, scope: string): string {
   }
   return out;
 }
-
-/**
- * 宿主布局修正。
- *
- * 渲染器 CSS 为「整页应用」设计（`#app{height:100vh}`），
- * 嵌进 App 外壳后需要按宿主高度重排。
- * **这些规则只影响尺寸，不影响任何内容与配色。**
- */
-export const HOST_LAYOUT_CSS = `
-#app{height:100%;min-height:0}
-#side{height:100%;max-height:100%}
-#map{height:100%;min-height:0}
-`;
-
-/**
- * 宿主布局修正（已加作用域）。
- *
- * @param scope 作用域选择器
- */
-export function hostLayoutCss(scope: string): string {
-  return scopeCss(HOST_LAYOUT_CSS, scope);
-}

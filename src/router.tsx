@@ -12,6 +12,8 @@
  * | `/plans` | 计划列表 | 登录 |
  * | `/plans/new` | 新建计划 | 登录 |
  * | `/plans/:planId` | 计划详情（重定向到 itinerary） | 成员 |
+ * | `/plans/:planId/profile` | 补充计划资料 | 成员 |
+ * | `/plans/:planId/live` | 行程执行（当前节点 + 快捷记账） | 成员 |
  * | `/plans/:planId/itinerary` | 行程 Tab | 成员 |
  * | `/plans/:planId/expenses` | 记账 Tab | 成员（写需 C05） |
  * | `/plans/:planId/team` | 团队与权限 | 成员 |
@@ -24,12 +26,14 @@ import { useEffect } from 'react';
 
 import { ImportPage } from './pages/ImportPage';
 import { ItineraryTab } from './pages/ItineraryTab';
+import { LiveTripPage } from './pages/LiveTripPage';
 import { ExpenseTab } from './pages/ExpenseTab';
 import { LoginPage } from './pages/LoginPage';
 import { NewPlanPage } from './pages/NewPlanPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { PlanDetailPage } from './pages/PlanDetailPage';
 import { PlanListPage } from './pages/PlanListPage';
+import { PlanProfilePage } from './pages/PlanProfilePage';
 import { SharePage } from './pages/SharePage';
 import { TeamTab } from './pages/TeamTab';
 import { registerBackButton } from './platform/device';
@@ -82,7 +86,9 @@ export const routes: RouteObject[] = [
         path: 'plans/:planId',
         element: <PlanDetailPage />,
         children: [
-          { index: true, element: <Navigate to="itinerary" replace /> },
+          { index: true, element: <Navigate to="live" replace /> },
+          { path: 'profile', element: <PlanProfilePage /> },
+          { path: 'live', element: <LiveTripPage /> },
           { path: 'itinerary', element: <ItineraryTab /> },
           { path: 'expenses', element: <ExpenseTab /> },
           { path: 'team', element: <TeamTab /> },

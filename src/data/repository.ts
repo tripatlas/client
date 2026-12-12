@@ -20,6 +20,8 @@ import type { Expense, Member, ShareLink, TripData } from '@tripatlas/shared/typ
 import { parseImport } from '@tripatlas/shared/parser';
 import { splitEqual } from '@tripatlas/shared/split';
 
+import { mergeImportedTrip } from '../lib/importMerge';
+
 import { ApiClient, ApiError } from '../api/client';
 import type {
   CreatePlanInput,
@@ -84,6 +86,12 @@ export interface TripRepository {
    * 远端模式：`POST /api/plans`，由服务端建计划与成员。
    */
   createPlan(input: CreatePlanInput): Promise<PlanSummary>;
+  /**
+   * 更新计划基础资料（名称 / 出发地 / 目的地 / 人数 / 日期）。
+   *
+   * **导入行程不会调用它** —— 基础资料只由用户在这里改。
+   */
+  updatePlan(planId: string, patch: CreatePlanInput): Promise<void>;
   /** 行程数据。 */
   getItinerary(planId: string): Promise<TripData>;
   /** 成员列表。 */
@@ -191,6 +199,9 @@ export class RemoteRepository implements TripRepository {
     return this.client.createPlan(input);
   }
 
+  async updatePlan(planId: string, patch: CreatePlanInput): Promise<void> {
+    await this.client.updatePlan(planId, patch);
+  }
 
   getItinerary(planId: string): Promise<TripData> {
     return this.client.getItinerary(planId);
@@ -492,6 +503,39 @@ export class LocalRepository implements TripRepository {
     };
   }
 
+  /**
+   * 更新本地计划的基础资料。
+   *
+   * 同时把 `itinerary.meta` 里的出发地 / 目的地 / 人数同步过去 ——
+   * 行程页的副标题与「N 人」口径读的是 meta，不同步会出现两套数字。
+   */
+  async updatePlan(planId: string, patch: CreatePlanInput): Promise<void> {
+    const row = await this.db.plans.get(planId);
+    if (!row) throw new Error('计划不存在');
+
+    const name = patch.name?.trim() || row.name;
+    const origin = patch.origin !== undefined ? patch.origin.trim() : row.origin;
+    const destinations = patch.destinations ?? row.destinations;
+    const headcount =
+      patch.headcount && patch.headcount > 0 ? Math.floor(patch.headcount) : row.headcount;
+    const meta = { ...row.itinerary.meta };
+    meta.origin = origin ?? '';
+    meta.destinations = destinations;
+    meta.travelers = headcount;
+    // 日期只改「展示口径」：行程日的数量由行程内容决定，不在这里增删。
+    if (patch.start_date) meta.date_from = patch.start_date;
+    if (patch.end_date) meta.date_to = patch.end_date;
+
+    await this.db.plans.put({
+      ...row,
+      name,
+      origin: origin ?? '',
+      destinations,
+      headcount,
+      itinerary: { ...row.itinerary, title: name, meta },
+      updated_at: new Date().toISOString(),
+    });
+  }
 
   async listMembers(planId: string): Promise<Member[]> {
     const rows = await this.db.members.where('plan_id').equals(planId).toArray();
@@ -569,9 +613,14 @@ export class LocalRepository implements TripRepository {
     }
     const row = await this.db.plans.get(planId);
     if (!row) throw new Error('计划不存在');
+    // 导入只替换行程内容：名称 / 出发地 / 目的地以计划为准（不被文件里的值顶掉）。
+    const merged = mergeImportedTrip(
+      { name: row.name, origin: row.origin, destinations: row.destinations },
+      result.payload.trip,
+    );
     await this.db.plans.put({
       ...row,
-      itinerary: result.payload.trip,
+      itinerary: merged.trip,
       updated_at: new Date().toISOString(),
     });
     return { version_id: `local-version-${Date.now()}`, issues: result.issues };

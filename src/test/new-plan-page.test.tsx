@@ -35,37 +35,31 @@ beforeEach(async () => {
 });
 
 describe('新建计划页', () => {
-  it('本地库为空时也能建出第一个计划，并进入该计划', async () => {
+  it('只填名称就能建出第一个计划，随后进入「补充资料」页', async () => {
     expect(await localDb.plans.count()).toBe(0);
 
     const router = renderAt('/plans/new');
     const nameInput = await screen.findByTestId('new-plan-name');
 
     fireEvent.change(nameInput, { target: { value: '我的第一段旅程' } });
-    fireEvent.change(screen.getByTestId('new-plan-origin'), { target: { value: '杭州' } });
-    fireEvent.change(screen.getByTestId('new-plan-destinations'), {
-      target: { value: '婺源，三清山' },
-    });
-    fireEvent.change(screen.getByTestId('new-plan-start'), { target: { value: '2027-05-01' } });
-    fireEvent.change(screen.getByTestId('new-plan-end'), { target: { value: '2027-05-03' } });
     fireEvent.click(screen.getByTestId('new-plan-submit'));
 
+    // 建完直接去补资料（这一步可以跳过）
     await waitFor(() => {
-      expect(router.state.location.pathname).toMatch(/^\/plans\/.+\/itinerary$/);
+      expect(router.state.location.pathname).toMatch(/^\/plans\/.+\/profile$/);
     });
 
     const rows = await localDb.plans.toArray();
     expect(rows).toHaveLength(1);
     const plan = rows[0]!;
     expect(plan.name).toBe('我的第一段旅程');
-    expect(plan.origin).toBe('杭州');
-    expect(plan.destinations).toEqual(['婺源', '三清山']);
-    expect(plan.headcount).toBe(2);
+    // 只填名称时基础资料为空（不编造出发地 / 日期 / 人数）
+    expect(plan.origin).toBe('');
+    expect(plan.destinations).toEqual([]);
     // 行程内容为空：不预置任何地点 / 行程日 / 预算
     expect(plan.itinerary.days).toEqual([]);
     expect(plan.itinerary.places).toEqual([]);
     expect(plan.itinerary.budget_items).toEqual([]);
-    expect(plan.itinerary.meta.days).toBe(3);
 
     // owner 成员同步建好
     const members = await localDb.members.toArray();

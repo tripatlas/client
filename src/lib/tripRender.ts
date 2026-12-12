@@ -14,7 +14,7 @@
 import { renderTripHtml, type RenderOptions } from '@tripatlas/shared/renderer';
 import type { TripData } from '@tripatlas/shared/types';
 
-import { hostLayoutCss, scopeCss } from './cssScope';
+import { scopeCss } from './cssScope';
 
 /** 宿主的 CSS 作用域选择器。 */
 export const TRIP_SCOPE = '.trip-render-host';
@@ -82,7 +82,14 @@ export function buildTripArtifacts(data: TripData, options: RenderOptions = {}):
   // 渲染器 CSS 改为注入 `<head>` 并加作用域，避免污染 App 外壳。
   fragment = removeStyleBlock(fragment, 'trip-css');
 
-  const scopedCss = `${scopeCss(rendererCss, TRIP_SCOPE)}\n${hostLayoutCss(TRIP_SCOPE)}`;
+  /*
+   * 【为什么不再补「宿主布局修正」】
+   * 渲染器现在自带 `layout: 'embedded'`：`#app` 填满父容器、地图退成圆角卡片、
+   * ≤900px 走单列。宿主若再追加 `#side{height:100%}` 之类的覆盖，
+   * 会把渲染器的窄屏规则（`height:auto`）顶掉 —— 这正是上一版
+   * 「App 里出现两层滚动条」的根因。宿主只负责给容器定高。
+   */
+  const scopedCss = scopeCss(rendererCss, TRIP_SCOPE);
 
   return { fragment, scopedCss, tokensCss };
 }

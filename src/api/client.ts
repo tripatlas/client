@@ -323,6 +323,48 @@ export class ApiClient {
     };
   }
 
+  /**
+   * 更新计划基础资料（名称 / 出发地 / 目的地 / 人数 / 日期）。
+   *
+   * 服务端路由 `PATCH /api/plans/:planId`；字段名与 `planPatchSchema` 对齐。
+   *
+   * @param planId 计划 id
+   * @param input 待更新字段（只传要改的）
+   */
+  async updatePlan(planId: string, input: CreatePlanInput): Promise<PlanSummary> {
+    const body = {
+      ...(input.name ? { name: input.name } : {}),
+      ...(input.origin !== undefined ? { origin: input.origin } : {}),
+      ...(input.destinations ? { destinations: input.destinations } : {}),
+      ...(input.headcount ? { headcount: input.headcount } : {}),
+      ...(input.start_date !== undefined ? { start_date: input.start_date } : {}),
+      ...(input.end_date !== undefined ? { end_date: input.end_date } : {}),
+    };
+    const plan = await this.request<{
+      id: string;
+      name: string;
+      subtitle?: string | null;
+      origin?: string | null;
+      destinations?: string[];
+      headcount?: number | null;
+      status?: string;
+      created_at: string;
+      updated_at: string;
+    }>(`/api/plans/${encodeURIComponent(planId)}`, { method: 'PATCH', json: body });
+    return {
+      id: plan.id,
+      name: plan.name,
+      ...(plan.subtitle ? { subtitle: plan.subtitle } : {}),
+      ...(plan.origin ? { origin: plan.origin } : {}),
+      destinations: plan.destinations ?? [],
+      ...(typeof plan.headcount === 'number' ? { headcount: plan.headcount } : {}),
+      headcount_pending: 0,
+      status: plan.status === 'archived' ? 'archived' : 'active',
+      created_at: plan.created_at,
+      updated_at: plan.updated_at,
+    };
+  }
+
   /** 计划详情（含最新行程版本）。 */
   async getPlan(planId: string): Promise<PlanDetail> {
     return this.request<PlanDetail>(`/api/plans/${encodeURIComponent(planId)}`);

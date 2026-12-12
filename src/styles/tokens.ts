@@ -12,19 +12,36 @@ import { BASE_TOKENS } from '@tripatlas/shared/styles';
 
 /** 宿主外壳专用令牌（不覆盖渲染器令牌名）。 */
 const APP_TOKENS: Readonly<Record<string, string>> = {
-  '--app-bg': '#eef2f6',
+  /* 底色与表面 */
+  '--app-bg': '#f4f7f9',
   '--app-surface': '#ffffff',
-  '--app-ink': '#1f2933',
-  '--app-sub': '#64748b',
-  '--app-line': '#dbe3ec',
+  '--app-surface-2': '#f8fafc',
+  '--app-ink': '#101828',
+  '--app-sub': '#5b6b7c',
+  '--app-muted': '#8a97a6',
+  '--app-line': '#e4eaf0',
+  '--app-line-strong': '#cfd8e3',
+  /* 品牌与语义色（与渲染器 --accent 同源） */
   '--app-accent': '#0f766e',
+  '--app-accent-soft': '#e8f3f1',
   '--app-accent-ink': '#ffffff',
   '--app-warn': '#b45309',
-  '--app-danger': '#b91c1c',
-  '--app-radius': '12px',
-  '--app-radius-sm': '8px',
-  '--app-header-height': '52px',
-  '--app-tabbar-height': '56px',
+  '--app-warn-soft': '#fff7ed',
+  '--app-danger': '#b42318',
+  '--app-danger-soft': '#fef3f2',
+  /* 形状 */
+  '--app-radius': '16px',
+  '--app-radius-sm': '10px',
+  '--app-radius-xs': '8px',
+  /* 阴影三档 */
+  '--app-shadow-sm': '0 1px 2px rgba(16,24,40,.05),0 1px 3px rgba(16,24,40,.06)',
+  '--app-shadow-md': '0 4px 12px rgba(16,24,40,.08),0 2px 4px rgba(16,24,40,.04)',
+  '--app-shadow-lg': '0 18px 44px rgba(16,24,40,.16),0 6px 14px rgba(16,24,40,.08)',
+  /* 布局 */
+  '--app-header-height': '56px',
+  '--app-tabbar-height': '58px',
+  '--app-gutter': '14px',
+  '--app-ease': 'cubic-bezier(.2,.8,.2,1)',
 };
 
 /**

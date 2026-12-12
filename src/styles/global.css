@@ -3,14 +3,21 @@
  * ---------------------------------------------------------------
  * 【注意】这里**不写任何行程内容样式** —— 行程的视觉完全由
  * `@tripatlas/shared` 的渲染器 CSS 负责（通过 `TripHtmlView` 以作用域方式注入）。
- * 本文件只负责：外壳布局、移动端响应式（≤900px 竖向堆叠）、基础重置。
+ * 本文件只负责：设计令牌消费、外壳布局、通用组件、移动端安全区。
+ *
+ * 【令牌】颜色 / 圆角 / 阴影一律取 `--app-*` 与共享包的 `--accent` 等变量，
+ * 由 `src/styles/tokens.ts` 在运行时注入（唯一真源在 `@tripatlas/shared/styles`）。
  */
 
-/* ---------- 基础重置 ---------- */
+/* ══════════ 基础重置 ══════════ */
 *,
 *::before,
 *::after {
   box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
 }
 
 html,
@@ -18,346 +25,243 @@ body {
   margin: 0;
   padding: 0;
   min-height: 100%;
-  background: var(--app-bg, #eef2f6);
-  color: var(--app-ink, #1f2933);
+}
+
+body {
+  background: var(--app-bg, #f4f7f9);
+  color: var(--app-ink, #101828);
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
     'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
   font-size: 15px;
-  line-height: 1.55;
-  -webkit-text-size-adjust: 100%;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
 
 #root {
   min-height: 100vh;
+  min-height: 100dvh;
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+figure {
+  margin: 0;
 }
 
 a {
   color: var(--app-accent, #0f766e);
+  text-decoration: none;
 }
 
-/* ---------- 应用壳 ---------- */
+button {
+  font-family: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--app-accent, #0f766e);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* ══════════ 应用壳 ══════════ */
 .app-shell {
   display: flex;
   flex-direction: column;
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .app-header {
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: 30;
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: var(--app-header-height, 52px);
-  padding: 8px 14px;
-  background: var(--app-accent, #0f766e);
-  color: var(--app-accent-ink, #fff);
-  padding-top: max(8px, env(safe-area-inset-top));
+  gap: 10px;
+  min-height: var(--app-header-height, 56px);
+  padding: 0 var(--app-gutter, 14px);
+  padding-top: env(safe-area-inset-top);
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: saturate(180%) blur(14px);
+  -webkit-backdrop-filter: saturate(180%) blur(14px);
+  border-bottom: 1px solid var(--app-line, #e4eaf0);
+}
+
+.app-header--brand {
+  background: linear-gradient(135deg, #0f766e 0%, #0d6f68 55%, #0b5a54 100%);
+  border-bottom: 0;
+  color: #fff;
 }
 
 .app-header__title {
   flex: 1;
   min-width: 0;
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.app-header__sub {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--app-sub, #5b6b7c);
+  line-height: 1.4;
+}
+
+.app-header--brand .app-header__sub {
+  color: rgba(255, 255, 255, 0.78);
+}
+
 .app-header__badge {
-  padding: 2px 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 4px 9px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.18);
-  font-size: 12px;
+  background: var(--app-accent-soft, #e8f3f1);
+  color: var(--app-accent, #0f766e);
+  font-size: 11.5px;
+  font-weight: 600;
   white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+.app-header--brand .app-header__badge {
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
 }
 
 /* 同步徽标：可点击时去掉按钮默认外观，视觉上与静态徽标一致 */
 button.app-header__badge {
-  border: none;
+  border: 1px solid transparent;
   font-family: inherit;
-  color: inherit;
   cursor: pointer;
-  line-height: 1.6;
+  line-height: 1.5;
 }
 
 button.app-header__badge:focus-visible {
-  outline: 2px solid #fff;
+  outline: 2px solid currentColor;
   outline-offset: 2px;
 }
 
 /* 有冲突 / 已放弃重试：需要人决策，用警示色 */
 .app-header__badge--warn {
-  background: rgba(255, 214, 102, 0.92);
-  color: #7a3f00;
-  font-weight: 600;
+  background: #fef0c7;
+  color: #93370d;
+  border-color: #fedf89;
+  font-weight: 700;
 }
 
 /* 有待同步但仍在正常重试：低调提示，不制造焦虑 */
 .app-header__badge--pending {
-  background: rgba(255, 255, 255, 0.32);
+  background: rgba(255, 255, 255, 0.24);
+  color: #fff;
+}
+
+/* 圆形图标按钮（返回 / 更多） */
+.app-iconbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition: background 0.16s var(--app-ease, ease);
+}
+
+.app-iconbtn:hover {
+  background: var(--app-surface-2, #f8fafc);
+}
+
+.app-header--brand .app-iconbtn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.app-iconbtn--ghost {
+  border: 1px solid var(--app-line, #e4eaf0);
 }
 
 .app-main {
   flex: 1;
-  padding: 14px;
+  padding: var(--app-gutter, 14px);
   padding-bottom: calc(24px + env(safe-area-inset-bottom));
 }
 
-.app-card {
-  background: var(--app-surface, #fff);
-  border: 1px solid var(--app-line, #dbe3ec);
-  border-radius: var(--app-radius, 12px);
-  padding: 14px;
-  margin-bottom: 12px;
+/* 有底部导航时给内容留出安全间距 */
+.app-shell--tabbar .app-main {
+  padding-bottom: calc(var(--app-tabbar-height, 58px) + 20px + env(safe-area-inset-bottom));
 }
 
-.app-card__title {
-  margin: 0 0 10px;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.app-muted {
-  color: var(--app-sub, #64748b);
-  font-size: 13px;
-}
-
-.app-error {
-  border-color: #fecaca;
-  background: #fef2f2;
-  color: var(--app-danger, #b91c1c);
-}
-
-/* ---------- 按钮 / 表单 ---------- */
-.app-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 40px;
-  padding: 0 16px;
-  border: 1px solid transparent;
-  border-radius: var(--app-radius-sm, 8px);
-  background: var(--app-accent, #0f766e);
-  color: var(--app-accent-ink, #fff);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.app-button:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.app-button--ghost {
-  background: transparent;
-  border-color: var(--app-line, #dbe3ec);
-  color: var(--app-ink, #1f2933);
-}
-
-.app-button--block {
-  width: 100%;
-}
-
-.app-field {
-  display: block;
-  margin-bottom: 12px;
-}
-
-.app-field__label {
-  display: block;
-  margin-bottom: 4px;
-  font-size: 13px;
-  color: var(--app-sub, #64748b);
-}
-
-.app-input,
-.app-textarea,
-.app-select {
-  width: 100%;
-  padding: 9px 11px;
-  border: 1px solid var(--app-line, #dbe3ec);
-  border-radius: var(--app-radius-sm, 8px);
-  background: #fff;
-  color: inherit;
-  font: inherit;
-}
-
-.app-textarea {
-  min-height: 180px;
-  resize: vertical;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 13px;
-}
-
-/* ---------- 列表 ---------- */
-.app-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.app-list__item {
+/* ══════════ 底部导航 ══════════ */
+.app-tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
   display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--app-line, #dbe3ec);
+  align-items: stretch;
+  height: calc(var(--app-tabbar-height, 58px) + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: saturate(180%) blur(14px);
+  -webkit-backdrop-filter: saturate(180%) blur(14px);
+  border-top: 1px solid var(--app-line, #e4eaf0);
 }
 
-.app-list__item:last-child {
-  border-bottom: none;
-}
-
-.app-list__main {
+.app-tabbar__item {
   flex: 1;
   min-width: 0;
-}
-
-.app-list__title {
-  font-weight: 600;
-}
-
-.app-truncate {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* ---------- Tab（计划详情） ---------- */
-.app-tabs {
   display: flex;
-  gap: 6px;
-  margin-bottom: 12px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.app-tabs::-webkit-scrollbar {
-  display: none;
-}
-
-.app-tab {
-  flex: 0 0 auto;
-  padding: 8px 14px;
-  border: 1px solid var(--app-line, #dbe3ec);
-  border-radius: 999px;
-  background: #fff;
-  color: var(--app-sub, #64748b);
-  font-size: 14px;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.app-tab--active {
-  background: var(--app-accent, #0f766e);
-  border-color: var(--app-accent, #0f766e);
-  color: #fff;
-}
-
-/* ---------- 统计块 ---------- */
-.app-stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: 10px;
-}
-
-.app-stat {
-  padding: 10px;
-  border: 1px solid var(--app-line, #dbe3ec);
-  border-radius: var(--app-radius-sm, 8px);
-  background: #fff;
-}
-
-.app-stat__label {
-  font-size: 12px;
-  color: var(--app-sub, #64748b);
-}
-
-.app-stat__value {
-  font-size: 17px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  color: var(--app-sub, #5b6b7c);
+  font-size: 10.5px;
   font-weight: 600;
+  letter-spacing: 0.02em;
+  transition: color 0.16s var(--app-ease, ease);
 }
 
-/* ---------- 表格（结算清单） ---------- */
-.app-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 14px;
+.app-tabbar__item--active {
+  color: var(--app-accent, #0f766e);
 }
 
-.app-table th,
-.app-table td {
-  padding: 8px 6px;
-  border-bottom: 1px solid var(--app-line, #dbe3ec);
-  text-align: left;
-}
-
-.app-table th {
-  font-weight: 600;
-  color: var(--app-sub, #64748b);
-  font-size: 13px;
-}
-
-/* ---------- 行程渲染宿主（消费共享包渲染产物） ---------- */
-.trip-render-host {
+.app-tabbar__icon {
+  width: 22px;
+  height: 22px;
   display: block;
-  overflow-x: auto;
 }
 
-.trip-render-host .trip-map-placeholder {
-  padding: 12px;
-  border: 1px dashed var(--app-line, #dbe3ec);
-  border-radius: var(--app-radius-sm, 8px);
-  background: #fff;
+/* ══════════ 卡片 ══════════ */
+.app-card {
+  background: var(--app-surface, #fff);
+  border: 1px solid var(--app-line, #e4eaf0);
+  border-radius: var(--app-radius, 16px);
+  padding: 14px;
+  margin-bottom: 12px;
+  box-shadow: var(--app-shadow-sm, 0 1px 2px rgba(16, 24, 40, 0.05));
 }
 
-.trip-render-host .trip-map-placeholder__row {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 4px 0;
-  border-bottom: 1px dashed #eef2f6;
-  font-size: 13px;
+.app-card--flat {
+  box-shadow: none;
 }
 
-.trip-render-host .trip-map-placeholder__row:last-child {
-  border-bottom: none;
-}
-
-/* ---------- 移动端适配：≤900px 竖向堆叠 ---------- */
-@media (max-width: 900px) {
-  .app-main {
-    padding: 12px;
-  }
-
-  .app-stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .app-card {
-    padding: 12px;
-  }
-
-  /* 移动端隐藏宽表格的次要列，改为卡片式纵向阅读 */
-  .app-table--responsive th:nth-child(3),
-  .app-table--responsive td:nth-child(3) {
-    display: none;
-  }
-}
-
-@media (max-width: 480px) {
-  .app-stats {
-    grid-template-columns: 1fr;
-  }
-}
-
-/* ---------- 卡片头部（标题 + 操作） ---------- */
 .app-card__header {
   display: flex;
   align-items: center;
@@ -366,23 +270,145 @@ button.app-header__badge:focus-visible {
   margin-bottom: 10px;
 }
 
-/* ---------- 记账表单 ---------- */
+.app-card__title {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.app-card__header .app-card__title {
+  margin: 0;
+}
+
+.app-muted {
+  color: var(--app-sub, #5b6b7c);
+  font-size: 13px;
+}
+
+.app-error {
+  border-color: #fecdca;
+  background: var(--app-danger-soft, #fef3f2);
+  color: var(--app-danger, #b42318);
+}
+
+/* ══════════ 按钮 ══════════ */
+.app-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: var(--app-radius-sm, 10px);
+  background: var(--app-accent, #0f766e);
+  color: var(--app-accent-ink, #fff);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition: filter 0.16s var(--app-ease, ease), transform 0.08s var(--app-ease, ease),
+    background 0.16s var(--app-ease, ease);
+}
+
+.app-button:active:not(:disabled) {
+  transform: scale(0.985);
+  filter: brightness(0.96);
+}
+
+.app-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.app-button--ghost {
+  background: var(--app-surface, #fff);
+  border-color: var(--app-line-strong, #cfd8e3);
+  color: var(--app-ink, #101828);
+}
+
+.app-button--ghost:hover:not(:disabled) {
+  background: var(--app-surface-2, #f8fafc);
+  border-color: var(--app-accent, #0f766e);
+  color: var(--app-accent, #0f766e);
+}
+
+.app-button--danger {
+  background: var(--app-danger, #b42318);
+}
+
+.app-button--block {
+  width: 100%;
+}
+
+.app-button--sm {
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+/* ══════════ 表单 ══════════ */
+.app-field {
+  display: block;
+  margin-bottom: 12px;
+}
+
+.app-field__label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--app-sub, #5b6b7c);
+}
+
+.app-input,
+.app-textarea,
+.app-select {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--app-line-strong, #cfd8e3);
+  border-radius: var(--app-radius-sm, 10px);
+  background: var(--app-surface, #fff);
+  color: inherit;
+  font: inherit;
+  font-size: 14.5px;
+  transition: border-color 0.16s var(--app-ease, ease), box-shadow 0.16s var(--app-ease, ease);
+}
+
+.app-input:focus,
+.app-textarea:focus,
+.app-select:focus {
+  outline: none;
+  border-color: var(--app-accent, #0f766e);
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14);
+}
+
+.app-textarea {
+  min-height: 180px;
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
 .app-form {
   margin: 4px 0 14px;
-  padding: 12px;
-  border: 1px solid var(--app-line, #dbe3ec);
-  border-radius: var(--app-radius-sm, 8px);
-  background: #f8fafc;
+  padding: 14px;
+  border: 1px solid var(--app-line, #e4eaf0);
+  border-radius: var(--app-radius-sm, 10px);
+  background: var(--app-surface-2, #f8fafc);
 }
 
 /* label 里的说明文字（与 .app-field__label 视觉一致，但结构更紧凑） */
 .app-form .app-field > span,
 .app-form fieldset.app-field > legend {
   display: block;
-  margin-bottom: 4px;
+  margin-bottom: 5px;
   padding: 0;
-  font-size: 13px;
-  color: var(--app-sub, #64748b);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--app-sub, #5b6b7c);
 }
 
 .app-form fieldset.app-field {
@@ -395,20 +421,149 @@ button.app-header__badge:focus-visible {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 32px;
+  min-height: 34px;
   font-size: 14px;
 }
 
 .app-checkbox input {
   width: 18px;
   height: 18px;
+  accent-color: var(--app-accent, #0f766e);
 }
 
-/* ---------- 标签（待同步等） ---------- */
+/* ══════════ 列表 ══════════ */
+.app-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.app-list__item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--app-line, #e4eaf0);
+}
+
+.app-list__item:last-child {
+  border-bottom: none;
+}
+
+.app-list__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.app-list__title {
+  display: block;
+  font-weight: 650;
+  font-size: 15px;
+  color: var(--app-ink, #101828);
+}
+
+.app-truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ══════════ 分段控件 / Tab ══════════ */
+.app-tabs {
+  display: flex;
+  gap: 2px;
+  margin-bottom: 12px;
+  padding: 3px;
+  border: 1px solid var(--app-line, #e4eaf0);
+  border-radius: 12px;
+  background: var(--app-surface, #fff);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.app-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.app-tab {
+  flex: 1 0 auto;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--app-sub, #5b6b7c);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.16s var(--app-ease, ease), color 0.16s var(--app-ease, ease);
+}
+
+.app-tab--active {
+  background: var(--app-accent-soft, #e8f3f1);
+  color: var(--app-accent, #0f766e);
+  box-shadow: inset 0 0 0 1px rgba(15, 118, 110, 0.16);
+}
+
+/* ══════════ 统计块 ══════════ */
+.app-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+}
+
+.app-stat {
+  padding: 12px;
+  border: 1px solid var(--app-line, #e4eaf0);
+  border-radius: var(--app-radius-sm, 10px);
+  background: var(--app-surface, #fff);
+}
+
+.app-stat__label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--app-sub, #5b6b7c);
+  letter-spacing: 0.02em;
+}
+
+.app-stat__value {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ══════════ 表格（结算清单） ══════════ */
+.app-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.app-table th,
+.app-table td {
+  padding: 9px 6px;
+  border-bottom: 1px solid var(--app-line, #e4eaf0);
+  text-align: left;
+}
+
+.app-table th {
+  font-weight: 700;
+  color: var(--app-sub, #5b6b7c);
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+}
+
+/* ══════════ 标签 ══════════ */
 .app-tag {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   margin-left: 6px;
-  padding: 1px 7px;
+  padding: 1px 8px;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
@@ -416,6 +571,84 @@ button.app-header__badge:focus-visible {
 }
 
 .app-tag--pending {
-  background: #fef3c7;
-  color: #92400e;
+  background: #fef0c7;
+  color: #93370d;
+}
+
+/* ══════════ 行程渲染宿主（消费共享包渲染产物） ══════════ */
+.trip-render-host {
+  display: block;
+  /* 渲染器吸顶头部要贴在宿主顶栏下方 */
+  --trip-sticky-top: var(--app-header-height, 56px);
+}
+
+.trip-render-host .trip-map-placeholder {
+  padding: 10px 12px;
+  border: 0;
+  background: transparent;
+  height: 100%;
+  overflow-y: auto;
+}
+
+.trip-render-host .trip-map-placeholder__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px dashed var(--app-line, #e4eaf0);
+  font-size: 12px;
+  color: var(--app-sub, #5b6b7c);
+}
+
+.trip-render-host .trip-map-placeholder__row:last-child {
+  border-bottom: none;
+}
+
+/* ══════════ 响应式 ══════════ */
+@media (min-width: 900px) {
+  .app-main {
+    max-width: 1080px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 20px;
+  }
+
+  .app-tabbar {
+    position: static;
+    height: auto;
+    padding: 0;
+    background: transparent;
+    backdrop-filter: none;
+    border-top: 0;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .app-tabbar__item {
+    flex: 0 0 auto;
+    flex-direction: row;
+    gap: 6px;
+    padding: 8px 14px;
+    border: 1px solid var(--app-line, #e4eaf0);
+    border-radius: 999px;
+    background: var(--app-surface, #fff);
+    font-size: 13px;
+  }
+
+  .app-tabbar__item--active {
+    background: var(--app-accent, #0f766e);
+    border-color: var(--app-accent, #0f766e);
+    color: #fff;
+  }
+
+  .app-shell--tabbar .app-main {
+    padding-bottom: 32px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
 }

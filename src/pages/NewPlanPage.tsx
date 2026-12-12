@@ -1,12 +1,13 @@
 /**
- * 新建计划页。
+ * 新建计划页（**只要一个名称**）。
  * ---------------------------------------------------------------
- * 【为什么需要这个页面】产品**不预置任何演示数据**，本地库从空开始；
- * 没有建计划入口，用户第一次进来就没有任何可操作的对象。
+ * 【为什么先只要名称】建计划是门槛最低的动作 —— 用户此刻脑子里只有一个名字，
+ * 不该先被「出发地 / 目的地 / 日期 / 人数」拦住。
+ * 创建成功后**直接进入「补充计划资料」页**（`/plans/:id/profile`），
+ * 那里可以一次填完，也可以跳过，之后从计划详情的「⋯ → 补充计划资料」回来。
  *
- * 表单只收集「计划级」字段（名称 / 出发地 / 目的地 / 人数 / 起止日期），
- * **不收集任何行程内容** —— 行程只能通过导入 AI 产出的 HTML 进来，
- * 账单只能由用户在记账页自己记。
+ * 【不预置任何演示数据】产品不预置演示计划 / 行程 / 账单：
+ * 本地库从空开始，行程只能通过导入 AI 产出的 HTML 进来。
  */
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -20,40 +21,22 @@ export function NewPlanPage(): JSX.Element {
   const navigate = useNavigate();
 
   const [name, setName] = useState('');
-  const [origin, setOrigin] = useState('');
-  const [destinations, setDestinations] = useState('');
-  const [headcount, setHeadcount] = useState('2');
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async (): Promise<void> => {
-    if (!name.trim()) {
+    const trimmed = name.trim();
+    if (!trimmed) {
       setError('请填写计划名称');
       return;
     }
-    if (startDate && endDate && endDate < startDate) {
-      setError('返回日期不能早于出发日期');
-      return;
-    }
-
     setBusy(true);
     setError(null);
     try {
-      const plan = await getRepository().createPlan({
-        name: name.trim(),
-        ...(origin.trim() ? { origin: origin.trim() } : {}),
-        destinations: destinations
-          .split(/[,，、]/)
-          .map((item) => item.trim())
-          .filter((item) => item !== ''),
-        headcount: Number(headcount) > 0 ? Number(headcount) : 1,
-        ...(startDate ? { start_date: startDate } : {}),
-        ...(endDate ? { end_date: endDate } : {}),
-      });
+      const plan = await getRepository().createPlan({ name: trimmed });
       await queryClient.invalidateQueries({ queryKey: ['plans'] });
-      navigate(`/plans/${plan.id}/itinerary`, { replace: true });
+      // 创建后直接去补资料（可跳过）
+      navigate(`/plans/${plan.id}/profile`, { replace: true });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '创建失败');
     } finally {
@@ -63,74 +46,24 @@ export function NewPlanPage(): JSX.Element {
 
   return (
     <AppShell title="新建计划" backTo="/plans">
-      <div className="app-card">
-        <h2 className="app-card__title">计划信息</h2>
-        <p className="app-muted">先建一个空计划，随后导入 AI 生成的行程；账单在「记账」里自己记。</p>
+      <p className="app-muted" style={{ marginBottom: 12, fontSize: 12.5, lineHeight: 1.7 }}>
+        先起个名字就行。出发地、日期、人数这些，下一步再补。
+      </p>
 
+      <div className="app-card">
         <label className="app-field">
           <span className="app-field__label">计划名称</span>
           <input
             className="app-input"
             value={name}
+            maxLength={40}
+            autoFocus
             onChange={(event) => setName(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') void handleSubmit();
+            }}
             placeholder="例如：五一婺源三日"
             data-testid="new-plan-name"
-          />
-        </label>
-
-        <label className="app-field">
-          <span className="app-field__label">出发地</span>
-          <input
-            className="app-input"
-            value={origin}
-            onChange={(event) => setOrigin(event.target.value)}
-            placeholder="例如：杭州"
-            data-testid="new-plan-origin"
-          />
-        </label>
-
-        <label className="app-field">
-          <span className="app-field__label">目的地（多个用逗号分隔）</span>
-          <input
-            className="app-input"
-            value={destinations}
-            onChange={(event) => setDestinations(event.target.value)}
-            placeholder="例如：婺源、三清山"
-            data-testid="new-plan-destinations"
-          />
-        </label>
-
-        <label className="app-field">
-          <span className="app-field__label">出行人数</span>
-          <input
-            className="app-input"
-            type="number"
-            min={1}
-            value={headcount}
-            onChange={(event) => setHeadcount(event.target.value)}
-            data-testid="new-plan-headcount"
-          />
-        </label>
-
-        <label className="app-field">
-          <span className="app-field__label">出发日期（可空）</span>
-          <input
-            className="app-input"
-            type="date"
-            value={startDate}
-            onChange={(event) => setStartDate(event.target.value)}
-            data-testid="new-plan-start"
-          />
-        </label>
-
-        <label className="app-field">
-          <span className="app-field__label">返回日期（可空）</span>
-          <input
-            className="app-input"
-            type="date"
-            value={endDate}
-            onChange={(event) => setEndDate(event.target.value)}
-            data-testid="new-plan-end"
           />
         </label>
 
@@ -147,7 +80,7 @@ export function NewPlanPage(): JSX.Element {
           disabled={busy}
           data-testid="new-plan-submit"
         >
-          {busy ? '创建中…' : '创建计划'}
+          {busy ? '创建中…' : '创建并补充资料'}
         </button>
       </div>
     </AppShell>
