@@ -39,8 +39,24 @@ import {
   type SyncStatus,
 } from './types';
 
-/** pull 游标的持久化键。 */
+/**
+ * pull 游标的持久化键**前缀**。
+ *
+ * 实际键是 `tripatlas.sync.cursor:<userId>` —— 游标是「我拉到哪了」的状态，
+ * 天然属于某个账号。共用一个键会让 B 登录后继承 A 的游标，从而**静默漏拉**
+ * A 之后、B 之前发生的全部变更。
+ */
 export const SYNC_CURSOR_KEY = 'tripatlas.sync.cursor';
+
+/**
+ * 拼接某用户的游标键。
+ *
+ * @param ownerUserId 用户 id
+ * @returns localStorage 键
+ */
+export function cursorKeyFor(ownerUserId: string): string {
+  return `${SYNC_CURSOR_KEY}:${ownerUserId}`;
+}
 
 /** 最近一次成功同步时间的持久化键。 */
 export const SYNC_LAST_AT_KEY = 'tripatlas.sync.last_at';
@@ -72,6 +88,12 @@ export interface SyncEngineDeps {
   db: TripAtlasLocalDb;
   /** 传输层。 */
   transport: SyncTransport;
+  /**
+   * 取当前登录用户 id；未登录返回 null。
+   *
+   * 未登录时引擎**不发任何请求**：没有身份就没有归属，推上去只会记错账。
+   */
+  getOwnerUserId: () => string | null;
   /** 时钟（测试注入）。 */
   now?: () => Date;
   /** 随机源（退避抖动，测试注入）。 */
@@ -92,6 +114,7 @@ export type SyncStatusListener = (status: SyncStatus) => void;
 export class SyncEngine {
   private readonly db: TripAtlasLocalDb;
   private readonly transport: SyncTransport;
+  private readonly getOwnerUserId: () => string | null;
   private readonly now: () => Date;
   private readonly random: () => number;
   private readonly batchSize: number;
@@ -104,6 +127,7 @@ export class SyncEngine {
   constructor(deps: SyncEngineDeps) {
     this.db = deps.db;
     this.transport = deps.transport;
+    this.getOwnerUserId = deps.getOwnerUserId;
     this.now = deps.now ?? (() => new Date());
     this.random = deps.random ?? Math.random;
     this.batchSize = deps.batchSize ?? MAX_BATCH_SIZE;
@@ -128,7 +152,8 @@ export class SyncEngine {
    * @returns 状态快照
    */
   async getStatus(): Promise<SyncStatus> {
-    const counts = await countByState(this.db);
+    const owner = this.getOwnerUserId();
+    const counts = await countByState(this.db, owner ?? undefined);
     return {
       ...EMPTY_SYNC_STATUS,
       pending: counts.pending,
@@ -136,8 +161,8 @@ export class SyncEngine {
       failed: counts.failed,
       syncing: this.syncing,
       last_error: this.lastError,
-      last_synced_at: storage.getItem(SYNC_LAST_AT_KEY),
-      cursor: storage.getItem(SYNC_CURSOR_KEY),
+      last_synced_at: owner ? storage.getItem(SYNC_LAST_AT_KEY) : null,
+      cursor: owner ? storage.getItem(cursorKeyFor(owner)) : null,
     };
   }
 
@@ -161,10 +186,12 @@ export class SyncEngine {
    * @returns 变更列表；网络失败时返回空数组并把错误记进状态
    */
   async pull(planId?: string): Promise<SyncPullResponse['changes']> {
-    const since = storage.getItem(SYNC_CURSOR_KEY) ?? '';
+    const owner = this.getOwnerUserId();
+    if (!owner) return [];
+    const since = storage.getItem(cursorKeyFor(owner)) ?? '';
     try {
       const response = await this.transport.pullSync(since, planId);
-      storage.setItem(SYNC_CURSOR_KEY, response.server_cursor);
+      storage.setItem(cursorKeyFor(owner), response.server_cursor);
       storage.setItem(SYNC_LAST_AT_KEY, this.now().toISOString());
       this.lastError = null;
       await this.emit();
@@ -182,7 +209,9 @@ export class SyncEngine {
    * @returns 本次汇总
    */
   async retryAll(): Promise<FlushSummary> {
-    await retryAllFailed(this.db, this.now);
+    const owner = this.getOwnerUserId();
+    if (!owner) return { attempted: 0, applied: 0, conflicts: 0, failed: 0, aborted: false };
+    await retryAllFailed(this.db, owner, this.now);
     return this.flush();
   }
 
@@ -196,7 +225,14 @@ export class SyncEngine {
       aborted: false,
     };
 
-    const batch = await takeDue(this.db, this.batchSize, this.now);
+    const owner = this.getOwnerUserId();
+    if (!owner) {
+      // 未登录：不推。条目原样留在队列里，等本人登录再同步。
+      await this.emit();
+      return summary;
+    }
+
+    const batch = await takeDue(this.db, this.batchSize, owner, this.now);
     if (batch.length === 0) {
       await this.emit();
       return summary;
@@ -246,7 +282,10 @@ export class SyncEngine {
       }
 
       await remove(this.db, appliedIds);
-      storage.setItem(SYNC_CURSOR_KEY, response.server_cursor);
+      // ⚠️ **不写 pull 游标**。push 返回的 `server_cursor` 与「我拉到哪了」无关；
+      // 早先这里把 push 的游标写进 pull 游标键，于是每次本地记账都会把游标推到
+      // 「现在」—— 这期间**别人**产生的变更会被永久跳过（共享计划下必现）。
+      // pull 游标只由 `pull()` 写。
       if (summary.applied > 0) storage.setItem(SYNC_LAST_AT_KEY, this.now().toISOString());
       this.lastError = summary.failed > 0 || summary.conflicts > 0 ? '部分变更未同步成功，请查看队列' : null;
     } catch (error) {

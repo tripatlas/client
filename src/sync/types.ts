@@ -112,6 +112,16 @@ export type OutboxState = 'pending' | 'conflict' | 'failed';
 export interface OutboxRow {
   /** 主键 = 幂等键。 */
   client_mutation_id: string;
+  /**
+   * 归属用户 id（**入队时的登录用户**）。
+   *
+   * 【为什么必须有这一列】队列是**设备级**存储，而账号可以在同一台设备上换。
+   * 若不带归属，A 退出、B 登录后，引擎会拿 **B 的令牌**把 A 的待推送条目推上去；
+   * 服务端只校验「B 是不是该计划成员」，于是 A 的账会以 B 的名义落库 ——
+   * 记账人归属永久记错，且 A 的金额/备注被 B 看到。
+   * 有了这一列，引擎只推「属于当前登录用户」的条目，其余挂起等本人登录。
+   */
+  owner_user_id: string;
   /** 实体类型。 */
   entity: SyncEntity;
   /** 操作类型。 */

@@ -279,12 +279,21 @@ export class ApiClient {
     });
   }
 
-  /** 读取分享页数据（匿名接口，不带令牌）。 */
+  /**
+   * 读取分享页数据（匿名接口，不带令牌）。
+   *
+   * 【密码走请求头而不是 query】服务端只认 `x-share-password` 头；
+   * 放在 query string 里有三个问题：① 进浏览器历史 / 反向代理访问日志 /
+   * Referer，等于把密码明文留在多处；② 服务端根本不读它 → 带密码的链接
+   * 在客户端**永远打不开**；③ URL 会出现在分享面板与截图里。
+   */
   async getPublicShare(token: string, password?: string): Promise<PublicSharePayload> {
-    const query = password ? `?password=${encodeURIComponent(password)}` : '';
     return this.request<PublicSharePayload>(
-      `/api/public/plans/${encodeURIComponent(token)}${query}`,
-      { token: null },
+      `/api/public/plans/${encodeURIComponent(token)}`,
+      {
+        token: null,
+        ...(password ? { headers: { 'x-share-password': password } } : {}),
+      },
     );
   }
 

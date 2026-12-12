@@ -9,7 +9,7 @@
     "build": "npm run typecheck && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix",
     "clean:cache": "node scripts/clean-vite-cache.mjs",
     "test": "node scripts/clean-vite-cache.mjs && vitest run",

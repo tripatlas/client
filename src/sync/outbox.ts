@@ -28,6 +28,13 @@ import {
 
 /** 入队入参。 */
 export interface EnqueueInput {
+  /**
+   * 归属用户 id（入队时的登录用户）。
+   *
+   * 必填且**不可后补**：队列是设备级的，账号可以换；
+   * 缺了它就无法判断某条待推送变更到底属于谁。
+   */
+  owner_user_id: string;
   /** 实体类型。 */
   entity: SyncEntity;
   /** 操作类型。 */
@@ -92,6 +99,7 @@ export async function enqueue(
   const timestamp = now().toISOString();
   const row: OutboxRow = {
     client_mutation_id: input.client_mutation_id ?? newMutationId(),
+    owner_user_id: input.owner_user_id,
     entity: input.entity,
     op: input.op,
     plan_id: input.plan_id,
@@ -117,14 +125,30 @@ export async function enqueue(
 export async function takeDue(
   db: TripAtlasLocalDb,
   limit: number,
+  ownerUserId: string,
   now: () => Date = () => new Date(),
 ): Promise<OutboxRow[]> {
   const nowIso = now().toISOString();
   const pending = await db.outbox.where('state').equals('pending').toArray();
-  return pending
+
+  // 只取**当前登录用户**的条目：别的账号残留的变更必须挂起等本人登录。
+  // 无归属的遗留条目**也不取** —— 自动推等于替用户猜归属，共享设备上就是串号。
+  const owned = pending.filter((row) => row.owner_user_id === ownerUserId);
+  const due = owned
     .filter((row) => row.next_attempt_at <= nowIso)
-    .sort((a, b) => (a.created_at === b.created_at ? a.client_mutation_id.localeCompare(b.client_mutation_id) : a.created_at.localeCompare(b.created_at)))
-    .slice(0, limit);
+    .sort((a, b) =>
+      a.created_at === b.created_at
+        ? a.client_mutation_id.localeCompare(b.client_mutation_id)
+        : a.created_at.localeCompare(b.created_at),
+    );
+
+  // 同一计划的变更必须**保序**：若某条较早的变更还在退避期，后续变更不得插队。
+  // 否则会出现「update 先于 create 推上去」→ 服务端找不到该单 → 失败。
+  const blockedPlans = new Set<string>();
+  for (const row of owned) {
+    if (row.next_attempt_at > nowIso) blockedPlans.add(row.plan_id);
+  }
+  return due.filter((row) => !blockedPlans.has(row.plan_id)).slice(0, limit);
 }
 
 /**
@@ -133,10 +157,19 @@ export async function takeDue(
  * @param db 本地库
  * @returns 各状态条目数
  */
-export async function countByState(db: TripAtlasLocalDb): Promise<Record<OutboxState, number>> {
+export async function countByState(
+  db: TripAtlasLocalDb,
+  ownerUserId?: string,
+): Promise<Record<OutboxState, number>> {
   const rows = await db.outbox.toArray();
   const counts: Record<OutboxState, number> = { pending: 0, conflict: 0, failed: 0 };
-  for (const row of rows) counts[row.state] += 1;
+  for (const row of rows) {
+    // 无归属的遗留条目（升级前入队）也计入 —— 否则它们在 UI 上彻底消失，
+    // 用户永远不知道有几笔账没同步出去。它们不会被自动推送（见 takeDue），
+    // 只能由用户主动点重试来认领。
+    if (ownerUserId !== undefined && row.owner_user_id && row.owner_user_id !== ownerUserId) continue;
+    counts[row.state] += 1;
+  }
   return counts;
 }
 
@@ -147,11 +180,17 @@ export async function countByState(db: TripAtlasLocalDb): Promise<Record<OutboxS
  * @param state 过滤状态（缺省全部）
  * @returns 条目列表（FIFO）
  */
-export async function listRows(db: TripAtlasLocalDb, state?: OutboxState): Promise<OutboxRow[]> {
+export async function listRows(
+  db: TripAtlasLocalDb,
+  state?: OutboxState,
+  ownerUserId?: string,
+): Promise<OutboxRow[]> {
   const rows = state
     ? await db.outbox.where('state').equals(state).toArray()
     : await db.outbox.toArray();
-  return rows.sort((a, b) => a.created_at.localeCompare(b.created_at));
+  return rows
+    .filter((row) => ownerUserId === undefined || row.owner_user_id === ownerUserId)
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
 }
 
 /**
@@ -224,13 +263,30 @@ export async function markAttemptFailed(
  */
 export async function retryAllFailed(
   db: TripAtlasLocalDb,
+  ownerUserId: string,
   now: () => Date = () => new Date(),
 ): Promise<number> {
   const nowIso = now().toISOString();
   const rows = await db.outbox.toArray();
-  const targets = rows.filter((row) => row.state === 'failed' || row.state === 'conflict');
+  // 只重置**当前用户**的 `failed`。
+  //
+  // 刻意**不碰 `conflict`**：冲突条目带着旧的 `base_rev`，直接重置为 pending
+  // 只会用同一个 base_rev 再推一次、再冲突一次 —— 变成「点重试永远转圈」。
+  // 冲突必须由人显式决策（以服务端为准 / 以本地为准），这是独立的交互，
+  // 当前客户端不产生 update/delete 变更，故该路径尚不可达（已在交付台账记为缺口）。
+  const targets = rows.filter(
+    (row) => row.state === 'failed' && (!row.owner_user_id || row.owner_user_id === ownerUserId),
+  );
   for (const row of targets) {
-    await db.outbox.put({ ...row, state: 'pending', attempts: 0, next_attempt_at: nowIso });
+    // 无归属的遗留条目在这里**认领**给当前用户：用户主动点了重试，
+    // 等于确认「这些是我的」。迁移时不猜归属，就是为了把这一步留给明确交互。
+    await db.outbox.put({
+      ...row,
+      owner_user_id: ownerUserId,
+      state: 'pending',
+      attempts: 0,
+      next_attempt_at: nowIso,
+    });
   }
   return targets.length;
 }

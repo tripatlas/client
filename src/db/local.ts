@@ -93,6 +93,23 @@ export class TripAtlasLocalDb extends Dexie {
     this.version(2).stores({
       outbox: 'client_mutation_id, state, plan_id, created_at',
     });
+    /**
+     * 【刻意不做 v3 迁移】
+     *
+     * v2 的 `outbox` 行没有 `owner_user_id`。曾考虑在升级时用「升级那一刻的
+     * 登录用户」回填，但这条路有两个硬伤：
+     *
+     * 1. **无会话升级会造出永久孤儿**：回填成哨兵值后，`takeDue` 取不到、
+     *    `countByState(当前用户)` 数不到、`retryAllFailed` 也碰不到 ——
+     *    条目还在库里，但对用户完全不可见，且没有任何恢复入口。
+     * 2. **回填本身就是一次串号**：A 记的账没同步就退出，B 登录时恰好升级，
+     *    A 的行就被回填成 B，B 的令牌会把它们推上去 —— 这正是多账号隔离
+     *    要防的事，却在迁移时点又做了一遍。
+     *
+     * 因此：**不猜归属**。遗留行的 `owner_user_id` 保持空，
+     * 由 `outbox.countByState` 计入「可见」、由 `retryAllFailed` 在用户
+     * **主动点重试**时认领给当前用户（明确交互，不是静默分配）。
+     */
   }
 }
 

@@ -28,7 +28,7 @@ import type {
 } from '../api/types';
 import { getRuntimeMode, type RuntimeMode } from '../config/env';
 import { ensureSeeded, localDb, type TripAtlasLocalDb } from '../db/local';
-import { getSessionToken } from '../state/sessionStore';
+import { getSessionToken, getSessionUserId } from '../state/sessionStore';
 import { getAppSyncEngine } from '../sync/index';
 import { enqueue } from '../sync/outbox';
 import { expenseFromOutboxRow } from '../sync/overlay';
@@ -213,6 +213,10 @@ export class RemoteRepository implements TripRepository {
    * @param expenses 服务端账单
    */
   private async cacheExpenses(planId: string, expenses: readonly Expense[]): Promise<void> {
+    // 服务端返回空数组时**不清缓存**：空数组既可能是「真的都删了」，
+    // 也可能是「查询条件没命中 / 服务端刚重置」，无法区分。
+    // 清掉的代价是用户断网后看不到任何历史账单，代价远大于收益。
+    if (expenses.length === 0) return;
     try {
       await this.db.transaction('rw', this.db.expenses, async () => {
         const stale = await this.db.expenses.where('plan_id').equals(planId).primaryKeys();
@@ -278,7 +282,14 @@ export class RemoteRepository implements TripRepository {
    */
   async createExpense(planId: string, input: CreateExpenseInput): Promise<Expense> {
     assertExpenseInput(input);
+    const owner = getSessionUserId();
+    if (!owner) {
+      // 没有身份就不入队：条目没有归属，换账号后必然记错账
+      throw new Error('请先登录后再记账');
+    }
+
     const row = await enqueue(this.db, {
+      owner_user_id: owner,
       entity: 'expense',
       op: 'create',
       plan_id: planId,

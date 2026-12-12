@@ -193,6 +193,24 @@ jobs:
           if [ ! -d android ]; then npx cap add android; fi
           npx cap sync android
 
+      # WebView 远程调试一旦跟着发布包出去，任何人接 adb 就能 dump
+      # localStorage 里的 Bearer 令牌与 IndexedDB 里的账单。
+      # 配置层已改成 fail-closed（只有 CAP_DEBUG=1 才开），这里再守一道：
+      # 断言**生成产物**里的字段确实为 false —— 只看源码不够，因为
+      # capacitor.config.json 是 cap sync 现算的，源码改错/环境变量漏设都会漏出去。
+      - name: 断言 WebView 远程调试未开启
+        working-directory: tripatlas-client
+        run: |
+          node -e "
+            const cfg = require('./android/app/src/main/assets/capacitor.config.json');
+            const v = cfg?.android?.webContentsDebuggingEnabled;
+            if (v !== false) {
+              console.error('❌ android.webContentsDebuggingEnabled 必须为 false，实际为：' + JSON.stringify(v));
+              process.exit(1);
+            }
+            console.log('✓ webContentsDebuggingEnabled = false');
+          "
+
       - name: 编译 debug APK
         working-directory: tripatlas-client/android
         run: |

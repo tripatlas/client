@@ -8,14 +8,18 @@
  * 用真实的 `ApiClient` + 可编排的 `fetchImpl`，而不是 mock 仓储 ——
  * 这样连「网络失败被识别为 ApiError(status=0)」这条路径也一起验了。
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { ApiClient } from '../api/client';
 import type { Expense } from '@tripatlas/shared/types';
 import { RemoteRepository, type CreateExpenseInput } from '../data/repository';
 import { TripAtlasLocalDb } from '../db/local';
+import { useSessionStore } from '../state/sessionStore';
 import { parseYuanToCents } from '../lib/format';
 import { isPendingExpenseId } from '../sync/overlay';
+
+/** 测试用的登录用户（远端仓储的记账会按它入队）。 */
+const OWNER = 'user-a';
 
 const created: TripAtlasLocalDb[] = [];
 
@@ -25,10 +29,21 @@ function createDb(): TripAtlasLocalDb {
   return db;
 }
 
+beforeEach(() => {
+  // 远端记账要求「已登录」：队列条目必须有归属，否则换账号会记错账
+  useSessionStore.getState().signIn('test-token', {
+    id: OWNER,
+    display_name: '测试用户',
+    email: 'test@example.com',
+    platform_role: 'user',
+  });
+});
+
 afterEach(async () => {
   for (const db of created.splice(0)) {
     await db.delete().catch(() => undefined);
   }
+  useSessionStore.getState().signOut();
   window.localStorage.clear();
 });
 

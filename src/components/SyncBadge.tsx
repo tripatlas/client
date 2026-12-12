@@ -6,7 +6,8 @@
  * 四种可见状态：
  * | 状态 | 文案 | 点击行为 |
  * |---|---|---|
- * | 有冲突 / 已放弃重试 | `N 条待处理` | 重置并重试 |
+ * | 有冲突 | `N 条冲突` | 不可点（需人工决策，重试只会用旧版本号再撞一次） |
+ * | 有已放弃重试的条目 | `N 条待重试` | 重置并重试 |
  * | 有待同步 | `待同步 N` | 立刻 flush |
  * | 正在推送 | `同步中…` | 无（禁用） |
  * | 一切干净 | 不渲染 | — |
@@ -22,8 +23,6 @@ export function SyncBadge(): JSX.Element | null {
 
   if (!enabled) return null;
 
-  const needAttention = conflicts + failed;
-
   if (syncing && pending === 0) {
     return (
       <span className="app-header__badge" aria-live="polite">
@@ -32,7 +31,19 @@ export function SyncBadge(): JSX.Element | null {
     );
   }
 
-  if (needAttention > 0) {
+  if (conflicts > 0) {
+    return (
+      <span
+        className="app-header__badge app-header__badge--warn"
+        title={last_error ?? '这些变更与服务端版本冲突，需要人工确认后处理'}
+        aria-label={`${conflicts} 条变更存在冲突，需要人工处理`}
+      >
+        {conflicts} 条冲突
+      </span>
+    );
+  }
+
+  if (failed > 0) {
     return (
       <button
         type="button"
@@ -40,10 +51,10 @@ export function SyncBadge(): JSX.Element | null {
         onClick={() => {
           void retry();
         }}
-        title={last_error ?? '部分变更未能同步，点击重试'}
-        aria-label={`${needAttention} 条变更待处理，点击重试`}
+        title={last_error ?? '部分变更多次重试仍失败，点击重试'}
+        aria-label={`${failed} 条变更待重试`}
       >
-        {needAttention} 条待处理
+        {failed} 条待重试
       </button>
     );
   }

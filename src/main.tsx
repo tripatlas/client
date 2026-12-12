@@ -12,6 +12,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { initializePlatform } from './platform/capacitor';
 import { applyDesignTokens } from './styles/tokens';
+import { registerLocalDataHooks } from './sync';
 import './styles/global.css';
 
 /** 启动应用。 */
@@ -22,6 +23,8 @@ async function bootstrap(): Promise<void> {
   }
 
   applyDesignTokens();
+  // 账号生命周期钩子：登出时清掉本地账单缓存（队列保留并挂起）
+  registerLocalDataHooks();
   await initializePlatform();
 
   createRoot(container).render(

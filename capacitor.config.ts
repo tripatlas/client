@@ -15,6 +15,23 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 import { KeyboardResize } from '@capacitor/keyboard';
 
+/**
+ * 是否开启 WebView 远程调试。
+ *
+ * 【为什么默认关】`webContentsDebuggingEnabled` 打开时，任何拿到设备的人都能用
+ * `adb` / Chrome DevTools 直接 dump WebView 的 localStorage 与 IndexedDB ——
+ * 而本应用的 Bearer 令牌和离线账单就在那里。
+ *
+ * 【为什么是「显式开」而不是「显式关」】安全控制必须 **fail-closed**：
+ * 早期写法是 `!isProductionBuild`（只有显式 `NODE_ENV=production` 才关），
+ * 只要有人漏设环境变量，调试开关就会跟着发布包一起出去，而且**没有任何报错**。
+ * 改成「只有 `CAP_DEBUG=1` 才开」后，漏设的后果是「开发时调不了」，可接受。
+ *
+ * 开发/联调需要 DevTools 时：`CAP_DEBUG=1 npx cap sync android`。
+ * 发布构建必须**不设**该变量（见 docs/android-生成指南.md 的发布检查清单）。
+ */
+const debugEnabled = process.env.CAP_DEBUG === '1';
+
 const config: CapacitorConfig = {
   appId: 'com.tripatlas.client',
   appName: 'TripAtlas',
@@ -28,7 +45,8 @@ const config: CapacitorConfig = {
     // 允许在 WebView 中访问 file:// 之外的 https 资源；不放开混合内容。
     allowMixedContent: false,
     captureInput: true,
-    webContentsDebuggingEnabled: true,
+    // 默认关闭远程调试：开启等于把令牌与离线数据暴露给任何能连 adb 的人。
+    webContentsDebuggingEnabled: debugEnabled,
   },
   plugins: {
     Keyboard: {
