@@ -14,6 +14,7 @@ import { splitEqual } from '@tripatlas/shared/split';
 
 import legacyFixtureJson from '../data/fixtures/reference-sample.json';
 import seedProfile from '../data/fixtures/seed-profile.json';
+import type { OutboxRow } from '../sync/types';
 
 /** 内置参考 fixture（旧格式 8 对象）。 */
 export const LEGACY_FIXTURE = legacyFixtureJson as unknown as LegacyBundle;
@@ -68,6 +69,8 @@ export class TripAtlasLocalDb extends Dexie {
   members!: Table<LocalMemberRow, string>;
   expenses!: Table<LocalExpenseRow, string>;
   shares!: Table<LocalShareRow, string>;
+  /** 离线同步队列（v2 新增）。 */
+  outbox!: Table<OutboxRow, string>;
 
   constructor(name = 'tripatlas-client') {
     super(name);
@@ -76,6 +79,19 @@ export class TripAtlasLocalDb extends Dexie {
       members: 'id, plan_id',
       expenses: 'id, plan_id, occurred_on',
       shares: 'id, plan_id, token',
+    });
+    /**
+     * v2：新增离线队列 `outbox`。
+     *
+     * 【为什么单独立一张表而不是塞进 expenses】队列条目要能跨重启存活、
+     * 要能被单独计数（UI 的「待同步 N 条」）、还要带重试与冲突状态 ——
+     * 这些字段与账单本身无关，混在一起会让账单表变成半队列半业务表。
+     *
+     * 【升级是安全的】Dexie 的版本升级在 IndexedDB 事务里完成，
+     * 已有 plans/members/expenses/shares 数据原样保留（只加表、不改表）。
+     */
+    this.version(2).stores({
+      outbox: 'client_mutation_id, state, plan_id, created_at',
     });
   }
 }

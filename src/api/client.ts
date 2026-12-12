@@ -15,6 +15,7 @@ import type { Expense, Member, ShareLink, TripData } from '@tripatlas/shared/typ
 import type { ImportIssue } from '@tripatlas/shared/parser';
 
 import { getApiBaseUrl } from '../config/env';
+import type { SyncMutation, SyncPullResponse, SyncPushResponse } from '../sync/types';
 import type {
   CreateShareLinkInput,
   ImportRequestInput,
@@ -285,6 +286,39 @@ export class ApiClient {
       `/api/public/plans/${encodeURIComponent(token)}${query}`,
       { token: null },
     );
+  }
+
+  /* ── 离线同步（Y01 / Y02）─────────────────────────────── */
+
+  /**
+   * 推送本地离线变更（Y01）。
+   *
+   * 【幂等】每条 mutation 的 `client_mutation_id` 由客户端生成且**重试时不变**，
+   * 服务端据此返回 `already_applied`，因此重复推送是安全的。
+   *
+   * @param mutations 变更列表（服务端单次上限 500）
+   * @returns 每条的结果 + 服务端游标
+   */
+  async pushSync(mutations: readonly SyncMutation[]): Promise<SyncPushResponse> {
+    return this.request<SyncPushResponse>('/api/sync/push', {
+      method: 'POST',
+      json: { mutations },
+    });
+  }
+
+  /**
+   * 拉取服务端变更（Y02）—— 仅返回当前用户可见范围内的数据。
+   *
+   * @param since 游标（ISO；空串 = 从头拉）
+   * @param planId 限定计划（可空）
+   * @returns 变更列表 + 新游标
+   */
+  async pullSync(since: string, planId?: string): Promise<SyncPullResponse> {
+    const query = new URLSearchParams();
+    if (since) query.set('since', since);
+    if (planId) query.set('plan_id', planId);
+    const suffix = query.size > 0 ? `?${query.toString()}` : '';
+    return this.request<SyncPullResponse>(`/api/sync/pull${suffix}`);
   }
 }
 

@@ -13,8 +13,9 @@
  */
 import type { Expense, Member, ShareLink, TripData } from '@tripatlas/shared/types';
 import { parseImport } from '@tripatlas/shared/parser';
+import { splitEqual } from '@tripatlas/shared/split';
 
-import { ApiClient } from '../api/client';
+import { ApiClient, ApiError } from '../api/client';
 import type {
   CreateShareLinkInput,
   ImportRequestInput,
@@ -28,6 +29,29 @@ import type {
 import { getRuntimeMode, type RuntimeMode } from '../config/env';
 import { ensureSeeded, localDb, type TripAtlasLocalDb } from '../db/local';
 import { getSessionToken } from '../state/sessionStore';
+import { getAppSyncEngine } from '../sync/index';
+import { enqueue } from '../sync/outbox';
+import { expenseFromOutboxRow } from '../sync/overlay';
+
+/** 新建账单的入参（金额单位为**分**，且必须是安全整数 —— 超过即拒绝）。 */
+export interface CreateExpenseInput {
+  /** 发生日期（YYYY-MM-DD）。 */
+  occurred_on: string;
+  /** 费用类型。 */
+  category: Expense['category'];
+  /** 支付方式。 */
+  payment_method: Expense['payment_method'];
+  /** 付款成员 id。 */
+  payer_id: string;
+  /** 金额（分）。 */
+  amount: number;
+  /** 计价口径。 */
+  unit_basis: Expense['unit_basis'];
+  /** 参与分摊的成员 id（顺序即余数分配顺序）。 */
+  participants: string[];
+  /** 备注（≤ 200 字）。 */
+  note?: string;
+}
 
 /** 仓储接口。 */
 export interface TripRepository {
@@ -45,14 +69,71 @@ export interface TripRepository {
   getItinerary(planId: string): Promise<TripData>;
   /** 成员列表。 */
   listMembers(planId: string): Promise<Member[]>;
-  /** 账单列表。 */
+  /** 账单列表（远端模式下含「待同步」的本地新建）。 */
   listExpenses(planId: string): Promise<Expense[]>;
+  /**
+   * 新建账单。
+   *
+   * 远端模式：**先入队再推送** —— 断网时也能记，联网后自动补上。
+   * 本地模式：直接写 Dexie。
+   */
+  createExpense(planId: string, input: CreateExpenseInput): Promise<Expense>;
   /** 创建分享链接。 */
   createShareLink(planId: string, input: CreateShareLinkInput): Promise<ShareLink>;
   /** 分享页数据。 */
   getPublicShare(token: string, password?: string): Promise<PublicSharePayload>;
   /** 导入新版本行程。 */
   importItinerary(planId: string, input: ImportRequestInput): Promise<ImportResult>;
+}
+
+/**
+ * 校验账单入参（金额与人数护栏）。
+ *
+ * @param input 入参
+ * @throws 金额非安全整数 / 参与者为空 / 备注超长时抛出
+ */
+function assertExpenseInput(input: CreateExpenseInput): void {
+  if (!Number.isSafeInteger(input.amount)) {
+    throw new Error('金额必须是安全整数（单位：分）');
+  }
+  if (input.amount === 0) {
+    throw new Error('金额不能为 0');
+  }
+  if (input.participants.length === 0) {
+    throw new Error('至少选择一名分摊成员');
+  }
+  if (input.note !== undefined && input.note.length > 200) {
+    throw new Error('备注不能超过 200 字');
+  }
+}
+
+/**
+ * 由入参构造一条完整的 Expense（含份额快照）。
+ *
+ * @param id 账单 id
+ * @param input 入参
+ * @returns 账单
+ */
+function buildExpense(id: string, input: CreateExpenseInput): Expense {
+  const shares: Record<string, number> = {};
+  for (const share of splitEqual(input.amount, input.participants, input.participants)) {
+    shares[share.member_id] = share.amount;
+  }
+  return {
+    id,
+    occurred_on: input.occurred_on,
+    phase_auto: true,
+    category: input.category,
+    payment_method: input.payment_method,
+    payer_id: input.payer_id,
+    amount: input.amount,
+    currency: 'CNY',
+    unit_basis: input.unit_basis,
+    split_mode: 'equal',
+    participants: [...input.participants],
+    shares,
+    ...(input.note ? { note: input.note } : {}),
+  };
 }
 
 /* ── 远端实现 ───────────────────────────────────────────── */
@@ -63,8 +144,12 @@ export class RemoteRepository implements TripRepository {
 
   private readonly client: ApiClient;
 
-  constructor(client: ApiClient) {
+  /** 本地缓存与离线队列所在的库（测试注入，缺省用全局单例）。 */
+  private readonly db: TripAtlasLocalDb;
+
+  constructor(client: ApiClient, db: TripAtlasLocalDb = localDb) {
     this.client = client;
+    this.db = db;
   }
 
   login(email: string, password: string): Promise<LoginResponse> {
@@ -92,7 +177,129 @@ export class RemoteRepository implements TripRepository {
   }
 
   listExpenses(planId: string): Promise<Expense[]> {
-    return this.client.listExpenses(planId);
+    return this.listExpensesWithOverlay(planId);
+  }
+
+  /**
+   * 账单列表 = 服务端账单 + 队列里待推送的新建。
+   *
+   * 服务端不可达（断网）时退回**本地缓存**，保证「离线也能看已缓存账单」。
+   *
+   * @param planId 计划 id
+   * @returns 账单列表
+   */
+  private async listExpensesWithOverlay(planId: string): Promise<Expense[]> {
+    const overlay = await this.pendingExpenses(planId);
+    try {
+      const remote = await this.client.listExpenses(planId);
+      await this.cacheExpenses(planId, remote);
+      return [...remote, ...overlay];
+    } catch (error) {
+      if (error instanceof ApiError && error.isNetworkError) {
+        const cached = await this.cachedExpenses(planId);
+        return [...cached, ...overlay];
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * 把服务端账单写入本地缓存（离线可读）。
+   *
+   * 先按计划清空再整批写入：服务端是**已落地账单的唯一真源**，
+   * 增量合并会让「别人删掉的账单」永远留在本地。
+   *
+   * @param planId 计划 id
+   * @param expenses 服务端账单
+   */
+  private async cacheExpenses(planId: string, expenses: readonly Expense[]): Promise<void> {
+    try {
+      await this.db.transaction('rw', this.db.expenses, async () => {
+        const stale = await this.db.expenses.where('plan_id').equals(planId).primaryKeys();
+        if (stale.length > 0) await this.db.expenses.bulkDelete(stale);
+        await this.db.expenses.bulkPut(
+          expenses.map((expense) => ({ id: expense.id, plan_id: planId, expense })),
+        );
+      });
+    } catch {
+      // 缓存写失败不影响主流程（例如隐私模式下 IndexedDB 不可用）
+    }
+  }
+
+  /**
+   * 读取本地缓存的账单。
+   *
+   * @param planId 计划 id
+   * @returns 缓存账单（按日期升序）
+   */
+  private async cachedExpenses(planId: string): Promise<Expense[]> {
+    try {
+      const rows = await this.db.expenses.where('plan_id').equals(planId).toArray();
+      return rows
+        .map((row) => row.expense)
+        .sort((a, b) =>
+          a.occurred_on === b.occurred_on
+            ? a.id.localeCompare(b.id)
+            : a.occurred_on.localeCompare(b.occurred_on),
+        );
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * 队列里待推送的「新建账单」投影。
+   *
+   * @param planId 计划 id
+   * @returns 待同步账单
+   */
+  private async pendingExpenses(planId: string): Promise<Expense[]> {
+    try {
+      const rows = await this.db.outbox.where('plan_id').equals(planId).toArray();
+      return rows
+        .filter((row) => row.entity === 'expense' && row.op === 'create')
+        .sort((a, b) => a.created_at.localeCompare(b.created_at))
+        .map((row) => expenseFromOutboxRow(row))
+        .filter((expense): expense is Expense => expense !== null);
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * 新建账单（远端模式：**先入队，再尝试推送**）。
+   *
+   * 即使推送失败也不抛错 —— 条目已经在队列里，UI 用 `pending-expense:` 前缀
+   * 标记为「待同步」，联网后由引擎自动补上。
+   *
+   * @param planId 计划 id
+   * @param input 入参
+   * @returns 账单视图（id 带待同步前缀；推送成功后会被服务端真实行取代）
+   */
+  async createExpense(planId: string, input: CreateExpenseInput): Promise<Expense> {
+    assertExpenseInput(input);
+    const row = await enqueue(this.db, {
+      entity: 'expense',
+      op: 'create',
+      plan_id: planId,
+      payload: {
+        plan_id: planId,
+        occurred_on: input.occurred_on,
+        category: input.category,
+        payment_method: input.payment_method,
+        payer_id: input.payer_id,
+        amount: input.amount,
+        unit_basis: input.unit_basis,
+        split_mode: 'equal',
+        participants: [...input.participants],
+        ...(input.note ? { note: input.note } : {}),
+      },
+    });
+
+    const view = expenseFromOutboxRow(row) ?? buildExpense(row.client_mutation_id, input);
+    // 有网就立刻推；没网就留在队列里，顶栏徽标会显示「待同步 N」
+    await getAppSyncEngine().flush();
+    return view;
   }
 
   createShareLink(planId: string, input: CreateShareLinkInput): Promise<ShareLink> {
@@ -179,6 +386,14 @@ export class LocalRepository implements TripRepository {
     return rows
       .map((row) => row.expense)
       .sort((a, b) => (a.occurred_on === b.occurred_on ? a.id.localeCompare(b.id) : a.occurred_on.localeCompare(b.occurred_on)));
+  }
+
+  async createExpense(planId: string, input: CreateExpenseInput): Promise<Expense> {
+    assertExpenseInput(input);
+    await this.ready();
+    const expense = buildExpense(`local-expense-${Date.now()}`, input);
+    await this.db.expenses.put({ id: expense.id, plan_id: planId, expense });
+    return expense;
   }
 
   async createShareLink(planId: string, input: CreateShareLinkInput): Promise<ShareLink> {

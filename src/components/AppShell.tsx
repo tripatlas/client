@@ -9,6 +9,7 @@ import { Link } from 'react-router-dom';
 
 import { getRuntimeMode } from '../config/env';
 import { getDeviceInfo } from '../platform/device';
+import { SyncBadge } from './SyncBadge';
 
 interface AppShellProps {
   /** 顶栏标题。 */
@@ -47,6 +48,7 @@ export function AppShell({ title, actions, backTo, children }: AppShellProps): J
           </Link>
         ) : null}
         <div className="app-header__title">{title}</div>
+        <SyncBadge />
         <span className="app-header__badge">
           {badge}
           {platform}

@@ -75,6 +75,32 @@ a {
   white-space: nowrap;
 }
 
+/* 同步徽标：可点击时去掉按钮默认外观，视觉上与静态徽标一致 */
+button.app-header__badge {
+  border: none;
+  font-family: inherit;
+  color: inherit;
+  cursor: pointer;
+  line-height: 1.6;
+}
+
+button.app-header__badge:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+/* 有冲突 / 已放弃重试：需要人决策，用警示色 */
+.app-header__badge--warn {
+  background: rgba(255, 214, 102, 0.92);
+  color: #7a3f00;
+  font-weight: 600;
+}
+
+/* 有待同步但仍在正常重试：低调提示，不制造焦虑 */
+.app-header__badge--pending {
+  background: rgba(255, 255, 255, 0.32);
+}
+
 .app-main {
   flex: 1;
   padding: 14px;
@@ -329,4 +355,67 @@ a {
   .app-stats {
     grid-template-columns: 1fr;
   }
+}
+
+/* ---------- 卡片头部（标题 + 操作） ---------- */
+.app-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+/* ---------- 记账表单 ---------- */
+.app-form {
+  margin: 4px 0 14px;
+  padding: 12px;
+  border: 1px solid var(--app-line, #dbe3ec);
+  border-radius: var(--app-radius-sm, 8px);
+  background: #f8fafc;
+}
+
+/* label 里的说明文字（与 .app-field__label 视觉一致，但结构更紧凑） */
+.app-form .app-field > span,
+.app-form fieldset.app-field > legend {
+  display: block;
+  margin-bottom: 4px;
+  padding: 0;
+  font-size: 13px;
+  color: var(--app-sub, #64748b);
+}
+
+.app-form fieldset.app-field {
+  margin: 0 0 12px;
+  padding: 0;
+  border: none;
+}
+
+.app-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-size: 14px;
+}
+
+.app-checkbox input {
+  width: 18px;
+  height: 18px;
+}
+
+/* ---------- 标签（待同步等） ---------- */
+.app-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+.app-tag--pending {
+  background: #fef3c7;
+  color: #92400e;
 }
