@@ -98,10 +98,10 @@ export function SharePage(): JSX.Element {
             <p className="app-muted">
               当前是本地模式（数据只存在这台设备上）。填写分享链接所属的服务端地址即可查看。
             </p>
-            <label className="app-field">
+            <div className="app-field">
               <span className="app-field__label">服务端地址</span>
               <ServerUrlInput value={serverUrl} onChange={setServerUrl} />
-            </label>
+            </div>
             {connectError ? (
               <p className="app-muted" style={{ color: '#b91c1c' }} role="alert">
                 {connectError}

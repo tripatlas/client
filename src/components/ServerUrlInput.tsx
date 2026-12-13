@@ -44,6 +44,8 @@ export function ServerUrlInput({ value, onChange }: Props): JSX.Element {
     onChange(`${scheme}://${cleaned}`);
   };
 
+  // 主机框显式声明可访问名称：外层字段的说明文字只是视觉标签，
+  // 若用 <label> 包裹，浏览器会把第一个控件（协议下拉）当成它的标签。
   return (
     <div className="server-url">
       <select
@@ -59,6 +61,7 @@ export function ServerUrlInput({ value, onChange }: Props): JSX.Element {
         className="app-input server-url__host"
         type="text"
         name="server"
+        aria-label="服务端地址"
         inputMode="url"
         autoCapitalize="none"
         spellCheck={false}

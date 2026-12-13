@@ -219,10 +219,10 @@ export function LoginPage(): JSX.Element {
         </div>
 
         <form onSubmit={handleSubmit} noValidate>
-          <label className="app-field">
+          <div className="app-field">
             <span className="app-field__label">服务端地址</span>
             <ServerUrlInput value={serverUrl} onChange={setServerUrl} />
-          </label>
+          </div>
           <button
             className="app-button app-button--ghost app-button--block"
             type="button"
