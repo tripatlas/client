@@ -65,6 +65,8 @@ jobs:
 
       - name: 校验 tag 与客户端版本一致（防止打错 tag 发错包）
         if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        # 客户端检出在 tripatlas-client/ 子目录，默认 cwd 是 workspace 根，那里没有 package.json。
+        working-directory: tripatlas-client
         run: |
           set -eu
           tag="${GITHUB_REF_NAME#v}"
