@@ -215,3 +215,41 @@ CORS_ORIGINS="capacitor://localhost,https://localhost" PORT=8080 npm start
 > 共享包升级后需要重新 `npm run build && npx cap sync android` 才会更新到 APK 里。
 >
 > `cap sync` 只是**复制** `dist/` 到原生工程，不修改共享包，也不修改平台仓。
+
+---
+
+## 8. 版本号与签名（升级安装的关键）
+
+### 8.1 版本号只有一个来源：`package.json`
+
+`android/app/build.gradle` 在构建时读取仓库根目录 `package.json` 的 `version`：
+
+- `versionName` = `package.json` 的版本字符串（如 `0.2.4`）；
+- `versionCode` = 按 `major*10000 + minor*100 + patch` 计算（`0.2.4` → `204`）。
+
+**不要再手写这两个值。** 历史上这里写死 `1` / `1.0`，而 npm 包与 tag 已发到 `0.2.x`：
+Android 只按 `versionCode` 判断是否为新版本，同为 `1` 会被当成同一个包，设置里永远显示 `1.0`。
+发布工作流校验 tag 与 `package.json` 一致，现在构建脚本也从同一处取值，三处不会再漂移。
+
+CI 与发布工作流各有一道断言（`./gradlew :app:printApkVersion`），确认包内版本确实等于 `package.json`。
+
+### 8.2 固定 debug 证书：本地与 CI 必须同一把钥匙
+
+`android/app/debug.keystore` 已入库，并在 `signingConfigs.debug` 中显式引用。
+
+- 该证书是 **debug 证书**（别名 `androiddebugkey`、密码 `android`，Android SDK 的公开默认值），**不是发布密钥**；
+- 不显式指定的话，每台机器 / 每个 GitHub Actions runner 首次构建时各生成一份 debug 证书 →
+  同一个 `com.tripatlas.client` 包名两次构建的签名不同 → Android 报
+  `INSTALL_FAILED_UPDATE_INCOMPATIBLE`（"签名不一致"），只能先卸载；
+- 现在本地、CI、Release 产物都用仓库里这一份，`adb install -r` 可直接覆盖升级，**用户数据保留**。
+
+> ⚠️ 一次性过渡：在此修复之前从 GitHub Release 安装的旧包，用的是当时 runner 临时生成的证书，
+> 其私钥已经随 runner 销毁、**无法继承**。从那些版本升级到 `0.2.4` 仍需先卸载一次；
+> 之后同证书覆盖安装即可保留数据。
+
+### 8.3 为什么发布产物仍是 debug 包
+
+release 构建刻意不配签名，也不合并 `src/debug` 的明文流量白名单；而客户端主路径是
+「登录页填 `http://<局域网IP>:8080`」，targetSdk 36 的 release 包默认禁止明文 HTTP，会连不上服务端。
+因此发布沿用 debug 包；WebView 远程调试由 `capacitor.config.ts` 的 fail-closed 开关（`CAP_DEBUG=1` 才开）
+与 CI 断言双重保证关闭。将来若改用 release 包，需先解决明文策略（例如全量 HTTPS 反代）。
