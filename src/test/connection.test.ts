@@ -58,10 +58,12 @@ describe('服务端地址校验 / 归一化', () => {
     expect(withApiSlash.ok && withApiSlash.url).toBe('https://example.com');
   });
 
-  it('公网 http 允许但告警（自建服务常见）', () => {
+  it('公网 http 允许但告警（提示明文传输风险并建议 https，不限定局域网）', () => {
     const result = normalizeServerUrl('http://api.example.com');
     expect(result.ok).toBe(true);
     expect(result.ok && result.warning).toMatch(/明文/);
+    expect(result.ok && result.warning).toMatch(/https/);
+    expect(result.ok && result.warning).not.toMatch(/局域网/);
   });
 
   it('内网 http 不告警', () => {

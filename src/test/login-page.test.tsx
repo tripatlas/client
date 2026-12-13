@@ -111,6 +111,55 @@ describe('登录页', () => {
     expect(getConnection().mode).toBe('local');
     expect(useSessionStore.getState().token).toBeNull();
   });
+
+  it('网络错误提示只给通用排查项，不暗示只能局域网使用', async () => {
+    const fetchImpl = vi.fn().mockRejectedValue(new Error('ECONNREFUSED'));
+    vi.stubGlobal('fetch', fetchImpl);
+    renderLogin();
+
+    fireEvent.change(screen.getByLabelText('服务端地址'), {
+      target: { value: '192.168.1.10:8080' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '测试连接' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('无法连接 http://192.168.1.10:8080');
+    expect(alert.textContent).toContain('请确认地址与端口是否正确、服务端是否已启动');
+    expect(alert.textContent).not.toContain('局域网');
+  });
+
+  it('公网 http 的测试连接失败时同样给出 https 安全提示', async () => {
+    const fetchImpl = vi.fn().mockRejectedValue(new Error('ECONNREFUSED'));
+    vi.stubGlobal('fetch', fetchImpl);
+    renderLogin();
+
+    fireEvent.change(screen.getByLabelText('服务端地址'), {
+      target: { value: 'http://tripatlas.dzv5.top:18443' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '测试连接' }));
+
+    await screen.findByRole('alert');
+    expect(screen.getByText(/账号密码与账单数据会在网络中明文传输/)).toBeTruthy();
+    expect(screen.getByText(/公网使用建议改用 https/)).toBeTruthy();
+  });
+
+  it('公网 http「测试连接成功」后仍保留 https 安全提示（成功提示不得覆盖风险提醒）', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, version: '1.2.3' }), { status: 200 }),
+    );
+    vi.stubGlobal('fetch', fetchImpl);
+    renderLogin();
+
+    fireEvent.change(screen.getByLabelText('服务端地址'), {
+      target: { value: 'http://tripatlas.dzv5.top:18443' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '测试连接' }));
+
+    await screen.findByText(/连接成功/);
+    // 连接成功恰恰是用户即将输入账密的时刻，风险提醒不能被"连接成功"覆盖掉。
+    expect(screen.getByText(/账号密码与账单数据会在网络中明文传输/)).toBeTruthy();
+    expect(screen.getByText(/公网使用建议改用 https/)).toBeTruthy();
+  });
 });
 
 describe('登录页的注册入口', () => {

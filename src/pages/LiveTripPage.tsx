@@ -18,12 +18,16 @@
  *   付款人默认自己、支付方式默认「未指定」、参与者默认全体）。
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type TouchEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useOutletContext } from 'react-router-dom';
 
-import { buildLiveNodes, inferCurrentNodeKey } from '@tripatlas/shared/live';
-import { Icon } from '../components/Icon';
+import {
+  buildLiveNodes,
+  inferCurrentNodeKey,
+  LIVE_SLOT_ORDER,
+  type LiveSlot,
+} from '@tripatlas/shared/live';
 import { getRepository, type CreateExpenseInput } from '../data/repository';
 import { parseYuanToCents } from '../lib/format';
 import { useSessionStore } from '../state/sessionStore';
@@ -49,6 +53,16 @@ interface LiveState {
    */
   notes: Record<string, string>;
 }
+
+/** 时段中文（与共享包 `LIVE_SLOT_ORDER` 同一套键）。 */
+const SLOT_TEXT: Readonly<Record<LiveSlot, string>> = {
+  breakfast: '早餐',
+  morning: '上午',
+  lunch: '午餐',
+  afternoon: '下午',
+  dinner: '晚餐',
+  evening: '晚上',
+};
 
 /** 今天的 `YYYY-MM-DD`。 */
 function todayIso(): string {
@@ -132,11 +146,39 @@ export function LiveTripPage(): JSX.Element {
   );
   const current = nodes[currentIndex];
 
-  const go = (delta: number): void => {
-    const next = nodes[currentIndex + delta];
-    if (!next) return;
-    setState((prev) => ({ ...prev, current: next.key }));
-    setMessage(null);
+  /** 当天有内容的时段；上/下一个按它推进，不再逐节点翻。 */
+  const dayNodes = useMemo(
+    () => nodes.filter((node) => node.day_no === current?.day_no),
+    [nodes, current?.day_no],
+  );
+  const availableSlots = useMemo(
+    () => LIVE_SLOT_ORDER.filter((slot) => dayNodes.some((node) => node.slot === slot)),
+    [dayNodes],
+  );
+  const currentSlot: LiveSlot = current?.slot ?? availableSlots[0] ?? 'morning';
+  const slotIndex = Math.max(0, availableSlots.indexOf(currentSlot));
+
+  /** 「接下来」一次只显示一个节点，左右滑动切换（手机端）。 */
+  const [previewIndex, setPreviewIndex] = useState(0);
+  const touchStartX = useRef<number | null>(null);
+  const nextNodes = useMemo(() => nodes.slice(currentIndex + 1), [nodes, currentIndex]);
+  useEffect(() => {
+    setPreviewIndex(0);
+  }, [currentIndex]);
+  const previewNode = nextNodes[Math.min(previewIndex, Math.max(0, nextNodes.length - 1))];
+
+  const onSwipeStart = (event: TouchEvent<HTMLDivElement>): void => {
+    touchStartX.current = event.changedTouches[0]?.clientX ?? null;
+  };
+  const onSwipeEnd = (event: TouchEvent<HTMLDivElement>): void => {
+    const start = touchStartX.current;
+    touchStartX.current = null;
+    if (start === null || nextNodes.length === 0) return;
+    const delta = (event.changedTouches[0]?.clientX ?? start) - start;
+    if (Math.abs(delta) < 40) return;
+    setPreviewIndex((prev) =>
+      Math.max(0, Math.min(nextNodes.length - 1, prev + (delta < 0 ? 1 : -1))),
+    );
   };
 
   /** 快捷记账：分类自动判定、付款人默认自己、支付方式默认未指定。 */
@@ -183,7 +225,8 @@ export function LiveTripPage(): JSX.Element {
   const day = trip.days.find((item) => item.day_no === current?.day_no);
   const mode = current ? state.modes[current.key] : undefined;
   const skipped = current ? state.skipped[current.key] === true : false;
-  const progress = Math.round(((currentIndex + 1) / nodes.length) * 100);
+  // 进度按当天时段算（早餐 → 上午 → … → 晚上），不再按具体节点计数。
+  const progress = Math.round(((slotIndex + 1) / Math.max(1, availableSlots.length)) * 100);
 
   return (
     <>
@@ -205,8 +248,8 @@ export function LiveTripPage(): JSX.Element {
             <span style={{ opacity: 0.86 }}>{day?.title ?? ''}</span>
           </div>
           <div style={{ fontSize: 19, fontWeight: 700, marginTop: 4, letterSpacing: '-0.01em' }}>
-            {current?.label} · {current?.text.slice(0, 22)}
-            {current && current.text.length > 22 ? '…' : ''}
+            {SLOT_TEXT[currentSlot]}
+            {current ? ` · ${current.text.slice(0, 18)}${current.text.length > 18 ? '…' : ''}` : ''}
           </div>
           <div
             style={{
@@ -220,32 +263,8 @@ export function LiveTripPage(): JSX.Element {
             <div style={{ width: `${progress}%`, height: '100%', background: '#fff' }} />
           </div>
           <div style={{ fontSize: 11.5, marginTop: 6, opacity: 0.86 }}>
-            第 {currentIndex + 1} / {nodes.length} 个节点
+            第 {slotIndex + 1} / {availableSlots.length} 时段 · 第 {current?.day_no ?? 1} 天
           </div>
-        </div>
-
-        <div style={{ display: 'flex' }}>
-          <button
-            type="button"
-            className="app-button app-button--ghost"
-            style={{ flex: 1, border: 0, borderRadius: 0, minHeight: 46 }}
-            onClick={() => go(-1)}
-            disabled={currentIndex === 0}
-          >
-            <Icon name="back" size={16} />
-            上一个
-          </button>
-          <span style={{ width: 1, background: 'var(--app-line)' }} />
-          <button
-            type="button"
-            className="app-button app-button--ghost"
-            style={{ flex: 1, border: 0, borderRadius: 0, minHeight: 46 }}
-            onClick={() => go(1)}
-            disabled={currentIndex >= nodes.length - 1}
-          >
-            下一个
-            <Icon name="chevron-right" size={16} />
-          </button>
         </div>
       </div>
 
@@ -408,59 +427,82 @@ export function LiveTripPage(): JSX.Element {
         </div>
       ) : null}
 
-      {/* 接下来 */}
+      {/* 接下来：一次只显示一个节点，左右滑动切换（不再堆一长串节点）。 */}
       <div className="app-card">
         <div className="app-card__header">
           <h2 className="app-card__title">接下来</h2>
           <span className="app-muted" style={{ fontSize: 12 }}>
-            点任意一条可直接跳到那里
+            左右滑动查看下一条
           </span>
         </div>
-        <ul className="app-list">
-          {nodes.slice(currentIndex + 1, currentIndex + 5).map((node) => (
-            <li className="app-list__item" key={node.key}>
+        {previewNode ? (
+          <div
+            className="app-live-preview"
+            data-testid="live-next-node"
+            onTouchStart={onSwipeStart}
+            onTouchEnd={onSwipeEnd}
+          >
+            <div className="app-list__item">
+              <span
+                style={{
+                  flex: 'none',
+                  width: 44,
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  color: 'var(--app-accent)',
+                }}
+              >
+                D{previewNode.day_no}
+              </span>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span className="app-list__title" style={{ fontSize: 14 }}>
+                  {previewNode.label}
+                </span>
+                <span
+                  className="app-muted app-truncate"
+                  style={{ display: 'block', fontSize: 12.5 }}
+                >
+                  {state.notes[previewNode.key]
+                    ? `其他：${state.notes[previewNode.key]}`
+                    : previewNode.text}
+                </span>
+              </span>
               <button
                 type="button"
-                style={{
-                  all: 'unset',
-                  flex: 1,
-                  minWidth: 0,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 10,
+                className="app-button app-button--ghost"
+                onClick={() => {
+                  setState((prev) => ({ ...prev, current: previewNode.key }));
+                  setPreviewIndex(0);
+                  setMessage(null);
                 }}
-                onClick={() => setState((prev) => ({ ...prev, current: node.key }))}
               >
-                <span
-                  style={{
-                    flex: 'none',
-                    width: 44,
-                    fontSize: 11.5,
-                    fontWeight: 700,
-                    color: 'var(--app-accent)',
-                  }}
-                >
-                  D{node.day_no}
-                </span>
-                <span style={{ flex: 1, minWidth: 0 }}>
-                  <span className="app-list__title" style={{ fontSize: 14 }}>
-                    {node.label}
-                  </span>
-                  <span className="app-muted app-truncate" style={{ display: 'block', fontSize: 12.5 }}>
-                    {state.notes[node.key] ? `其他：${state.notes[node.key]}` : node.text}
-                  </span>
-                </span>
-                <Icon name="chevron-right" size={16} />
+                到这一步
               </button>
-            </li>
-          ))}
-        </ul>
-        {currentIndex >= nodes.length - 1 ? (
+            </div>
+            <div className="app-live-preview__dots" aria-label="节点位置">
+              {nextNodes.slice(0, 8).map((node, index) => (
+                <button
+                  key={node.key}
+                  type="button"
+                  aria-label={`第 ${index + 1} 条：${node.label}`}
+                  className={
+                    index === previewIndex
+                      ? 'app-live-preview__dot app-live-preview__dot--on'
+                      : 'app-live-preview__dot'
+                  }
+                  onClick={() => setPreviewIndex(index)}
+                />
+              ))}
+              <span className="app-muted" style={{ fontSize: 11.5, marginLeft: 6 }}>
+                {previewIndex + 1} / {nextNodes.length}
+              </span>
+            </div>
+          </div>
+        ) : (
           <p className="app-muted" style={{ fontSize: 12.5 }}>
             已经是最后一个节点了。
           </p>
-        ) : null}
+        )}
       </div>
 
       {state.current ? (

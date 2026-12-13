@@ -43,7 +43,7 @@ type AuthMode = 'login' | 'register';
 function describeLoginError(error: unknown, baseUrl: string): string {
   if (error instanceof ApiError) {
     if (error.isNetworkError) {
-      return `无法连接 ${baseUrl}。请确认地址与端口是否正确、服务端是否已启动（真机需与服务器在同一局域网）。`;
+      return `无法连接 ${baseUrl}。请确认地址与端口是否正确、服务端是否已启动，以及当前设备能否访问该地址。`;
     }
     if (error.isUnauthorized) return '邮箱或密码不正确';
     if (error.status === 404) {
@@ -68,6 +68,8 @@ export function LoginPage(): JSX.Element {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [hint, setHint] = useState<string | null>(null);
+  // 安全提示独立成状态：公网 http 的明文风险提醒不能被「连接成功」等操作结果覆盖。
+  const [securityHint, setSecurityHint] = useState<string | null>(null);
   const [busy, setBusy] = useState<'remote' | null>(null);
   const [probing, setProbing] = useState(false);
 
@@ -86,19 +88,21 @@ export function LoginPage(): JSX.Element {
     setMode(next);
     setError(null);
     setHint(null);
+    setSecurityHint(null);
   };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
     setError(null);
     setHint(null);
+    setSecurityHint(null);
 
     const checked = normalizeServerUrl(serverUrl);
     if (!checked.ok) {
       setError(checked.error);
       return;
     }
-    if (checked.warning) setHint(checked.warning);
+    if (checked.warning) setSecurityHint(checked.warning);
 
     const trimmedEmail = email.trim();
     if (!trimmedEmail) {
@@ -145,11 +149,14 @@ export function LoginPage(): JSX.Element {
   const handleProbe = async (): Promise<void> => {
     setError(null);
     setHint(null);
+    setSecurityHint(null);
     const checked = normalizeServerUrl(serverUrl);
     if (!checked.ok) {
       setError(checked.error);
       return;
     }
+    // 安全提示同样覆盖「测试连接」：无论探测成功还是失败，公网 http 都提示改用 https。
+    if (checked.warning) setSecurityHint(checked.warning);
     setProbing(true);
     try {
       const health = await new ApiClient({ baseUrl: checked.url }).health();
@@ -299,6 +306,7 @@ export function LoginPage(): JSX.Element {
             </p>
           ) : null}
           {hint ? <p className="app-muted">{hint}</p> : null}
+          {securityHint ? <p className="app-muted">{securityHint}</p> : null}
 
           <button className="app-button app-button--block" type="submit" disabled={busy !== null}>
             {busy === 'remote' ? (registering ? '注册中…' : '登录中…') : registering ? '注册并登录' : '登录'}

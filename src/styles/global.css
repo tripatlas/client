@@ -485,6 +485,32 @@ button.app-header__badge:focus-visible {
   white-space: nowrap;
 }
 
+/* 「接下来」一次只显示一条：横向滑动切换，纵向滚动仍交给页面 */
+.app-live-preview {
+  touch-action: pan-y;
+  user-select: none;
+}
+.app-live-preview__dots {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 8px;
+}
+.app-live-preview__dot {
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--app-line, #cbd5e1);
+  cursor: pointer;
+}
+.app-live-preview__dot--on {
+  background: var(--app-accent, #0f766e);
+  width: 16px;
+  border-radius: 999px;
+}
+
 /* ══════════ 分段控件 / Tab ══════════ */
 .app-tabs {
   display: flex;
