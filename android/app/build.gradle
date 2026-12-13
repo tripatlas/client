@@ -1,4 +1,18 @@
+import groovy.json.JsonSlurper
+
 apply plugin: 'com.android.application'
+
+// ── 版本号唯一来源：仓库根目录 package.json ───────────────────────────────
+// 历史问题：这里曾写死 versionCode 1 / versionName "1.0"，而 npm/tag 已发到 0.2.x。
+// Android 只认 versionCode 判断「是不是新版本」，同为 1 会被当作同一个包，
+// 用户看到的版本号永远是 1.0。发布工作流只校验 tag 与 package.json 一致，
+// 从没把版本同步回原生工程 —— 现在由构建脚本直接读取同一个来源。
+def packageVersion = new JsonSlurper().parse(file("$rootDir/../package.json")).version.toString()
+def numericVersion = packageVersion.split('-')[0]
+def versionSegments = numericVersion.split('\\.').collect { it.toInteger() }
+while (versionSegments.size() < 3) { versionSegments << 0 }
+// 0.2.4 → 204；1.0.0 → 10000。只要版本递增，versionCode 就递增。
+def computedVersionCode = versionSegments[0] * 10000 + versionSegments[1] * 100 + versionSegments[2]
 
 android {
     namespace = "com.tripatlas.client"
@@ -7,8 +21,8 @@ android {
         applicationId "com.tripatlas.client"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode computedVersionCode
+        versionName packageVersion
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,10 +30,29 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        debug {
+            // 固定 debug 证书随仓库入库：本地与 CI 必须共用同一把钥匙，
+            // 否则同一包名两次构建的签名不同，Android 会拒绝覆盖安装
+            // （INSTALL_FAILED_UPDATE_INCOMPATIBLE，用户被迫先卸载）。
+            // debug 证书密码是 Android 公开的默认值，不是发布密钥，入库可接受。
+            storeFile file('debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
     buildTypes {
+        debug {
+            // 默认行为是每家公司/每台机器自动生成本机 debug.keystore；显式覆盖为仓库内固定证书。
+            signingConfig signingConfigs.debug
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            // 刻意不配 release 签名：当前 release 构建不合并 debug 的明文流量白名单，
+            // 而客户端主路径是「登录页填 http://<局域网IP>:8080」，打 release 包会连不上服务端。
+            // 发布产物仍是 debug 包（WebView 远程调试已由 capacitor.config 的 fail-closed 保证关闭）。
         }
     }
 }
@@ -51,4 +84,13 @@ try {
     }
 } catch(Exception e) {
     logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}
+
+// CI 用这个任务断言「包内版本 = package.json 版本」，防止再次出现文件名带版本号、
+// 包内却永远是 1.0 的假发布。
+tasks.register('printApkVersion') {
+    doLast {
+        println "APK_VERSION_NAME=${android.defaultConfig.versionName}"
+        println "APK_VERSION_CODE=${android.defaultConfig.versionCode}"
+    }
 }

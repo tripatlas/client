@@ -17,6 +17,9 @@ android/app/build/
 android/build/
 android/.gradle/
 android/local.properties
+# 发布密钥不得入库（debug.keystore 是公开默认值的调试证书，特意入库以保证本地/CI 同签名）
+android/app/release.keystore
+android/app/*.jks
 ios/App/build/
 ios/App/Pods/
 ios/App/output/

@@ -217,6 +217,29 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
+      # 两道防回归：① 包内版本必须来自 package.json（历史上写死 1/1.0）；
+      # ② 签名必须是仓库固定的 debug 证书（否则每台 runner 各签一把，覆盖安装被拒）。
+      - name: 断言 APK 版本与签名
+        working-directory: tripatlas-client
+        run: |
+          set -eu
+          expected="$(node -p "require('./package.json').version")"
+          info="$(cd android && ./gradlew :app:printApkVersion -q --no-daemon)"
+          echo "$info"
+          echo "$info" | grep -Fx "APK_VERSION_NAME=$expected" || {
+            echo "::error::包内 versionName 与 package.json 的 $expected 不一致"; exit 1; }
+          echo "$info" | grep -Eq '^APK_VERSION_CODE=[1-9][0-9]*$' || {
+            echo "::error::versionCode 非法"; exit 1; }
+
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
+          apksigner="$(find "$sdk/build-tools" -type f -name apksigner 2>/dev/null | sort -V | tail -1 || true)"
+          [ -n "$apksigner" ] || { echo "::error::找不到 apksigner（SDK: $sdk）"; exit 1; }
+          certs="$("$apksigner" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk)"
+          echo "$certs"
+          echo "$certs" | grep -qi '0bdf71839767b027cee810a51bd2731bde3ce8fd59cc4cfa7ec10035fb0fdc65' || {
+            echo "::error::APK 签名不是仓库固定的 debug 证书（android/app/debug.keystore）"; exit 1; }
+          echo "✓ 版本 $expected / 固定 debug 签名 均已断言"
+
       - name: 上传 APK
         uses: actions/upload-artifact@v4
         with:
