@@ -12,6 +12,7 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import { formatYuan } from '@tripatlas/shared/money';
 
 import { AppShell } from '../components/AppShell';
+import { ServerUrlInput } from '../components/ServerUrlInput';
 import { TripHtmlView } from '../components/TripHtmlView';
 import {
   normalizeServerUrl,
@@ -99,17 +100,7 @@ export function SharePage(): JSX.Element {
             </p>
             <label className="app-field">
               <span className="app-field__label">服务端地址</span>
-              <input
-                className="app-input"
-                type="url"
-                inputMode="url"
-                autoComplete="url"
-                autoCapitalize="none"
-                spellCheck={false}
-                placeholder="192.168.1.10:8080"
-                value={serverUrl}
-                onChange={(event) => setServerUrl(event.target.value)}
-              />
+              <ServerUrlInput value={serverUrl} onChange={setServerUrl} />
             </label>
             {connectError ? (
               <p className="app-muted" style={{ color: '#b91c1c' }} role="alert">
