@@ -167,8 +167,11 @@ if (!clientProfile || !platformSeed) {
 // 上面的「基线快照逐字节对拍」是权威判据；这里再钉两件事：
 //   ① 基线哈希等于双方约定的常量（防止有人同时改两边却不知情）；
 //   ② 平台仓 Web 端存在**基线生成脚本**（保证基线是渲染器产出，不是手写）。
+// ⚠️ 这个常量必须与 `src/test/cross-repo-visual.test.ts` 的 BASELINE_SHA256
+//    和 `scripts/verify-shared-render.mjs` 的输出保持一致 —— 三处任一漏改，
+//    CI 就会在「基线哈希锚定」这一步红（渲染器一改基线就得三处同改）。
 const EXPECTED_BASELINE_SHA256 =
-  'ef7bdd291e9012c10006b6eeda63b63f7225608c6b19952390fc785facf7ad31';
+  'c7c4ec0b02a8e6517d8accb6f5b5f4cee4f23f24fc3fa753637e757dc0326c53';
 
 if (clientBaseline) {
   const actual = sha256(clientBaseline);
