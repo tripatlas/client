@@ -384,6 +384,23 @@ button.app-header__badge:focus-visible {
   box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14);
 }
 
+/* 服务端地址：协议下拉 + 主机输入 拆分两段 */
+.server-url {
+  display: flex;
+  gap: 8px;
+}
+
+.server-url__scheme {
+  width: auto;
+  flex: 0 0 auto;
+  padding-right: 6px;
+}
+
+.server-url__host {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .app-textarea {
   min-height: 180px;
   resize: vertical;

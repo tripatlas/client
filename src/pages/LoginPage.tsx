@@ -23,6 +23,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { ApiClient, ApiError } from '../api/client';
 import { AppShell } from '../components/AppShell';
+import { ServerUrlInput } from '../components/ServerUrlInput';
 import { normalizeServerUrl, setLocalConnection, setRemoteConnection } from '../config/connection';
 import { createLocalSession, resetRepository } from '../data/repository';
 import { queryClient } from '../state/queryClient';
@@ -220,18 +221,7 @@ export function LoginPage(): JSX.Element {
         <form onSubmit={handleSubmit} noValidate>
           <label className="app-field">
             <span className="app-field__label">服务端地址</span>
-            <input
-              className="app-input"
-              type="url"
-              name="server"
-              inputMode="url"
-              autoComplete="url"
-              autoCapitalize="none"
-              spellCheck={false}
-              placeholder="192.168.1.10:8080"
-              value={serverUrl}
-              onChange={(event) => setServerUrl(event.target.value)}
-            />
+            <ServerUrlInput value={serverUrl} onChange={setServerUrl} />
           </label>
           <button
             className="app-button app-button--ghost app-button--block"
