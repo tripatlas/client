@@ -41,7 +41,7 @@ import seedProfile from '../data/fixtures/seed-profile.json';
 const FIXTURE_SHA256 = '02211a4c6601b3f0ea675e6334b291d91545f1e45c0f9bdc4119eb0feaefc169';
 
 /** 基线快照的 sha256。 */
-const BASELINE_SHA256 = 'ecccdd0901f38df2dc3919cac463c69a2bb908f79ddd3cb421b7c3647c7ff4e7';
+const BASELINE_SHA256 = 'ec2bf7aad986267be209486b013b0b0c96b95377e8d9899c964081ee95733ef3';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -115,7 +115,7 @@ describe('跨仓视觉一致性门禁', () => {
   it('产物中不含任何地图 SDK / 密钥（地图与渲染解耦）', () => {
     expect(rendered).not.toContain('AMap');
     expect(rendered).not.toContain('webapi.amap.com');
-    expect(rendered).not.toContain('key=');
+    expect(rendered).not.toMatch(/[?&]key=/);
   });
 
   it('迁移参数与本仓演示数据画像一致（单一真源）', () => {

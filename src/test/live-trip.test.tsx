@@ -67,25 +67,34 @@ describe('行程执行页', () => {
     };
   });
 
-  it('能定位到当前节点，并支持上一个 / 下一个', async () => {
+  it('滑动只切换下方预览视图，当前节点由时间自动推断', async () => {
     renderLive();
 
     await waitFor(() => expect(screen.getByText('接下来')).toBeTruthy());
 
-    const before = screen.getByText(/第 \d+ \/ \d+ 个节点/).textContent ?? '';
-    fireEvent.click(screen.getByText('下一个'));
+    // 页面不再提供「上一个 / 下一个」时段切换。
+    expect(screen.queryByText('上一个')).toBeNull();
+    expect(screen.queryByText('下一个')).toBeNull();
+
+    // 下方只保留一张可滑动的预览卡：滑动只改预览，不推进当前节点。
+    const preview = screen.getByTestId('live-next-node');
+    expect(document.querySelectorAll('[data-testid="live-next-node"]').length).toBe(1);
+    const beforeNode = preview.textContent ?? '';
+    fireEvent.touchStart(preview, { changedTouches: [{ clientX: 240 }] });
+    fireEvent.touchEnd(preview, { changedTouches: [{ clientX: 60 }] });
     await waitFor(() => {
-      expect(screen.getByText(/第 \d+ \/ \d+ 个节点/).textContent).not.toBe(before);
+      expect(screen.getByTestId('live-next-node').textContent).not.toBe(beforeNode);
     });
   });
 
   it('餐饮节点上快捷记账：分类自动判定、付款人自己、支付方式未指定', async () => {
+    // 预置当前节点为 D1 早餐（餐饮），避免墙上时钟影响推断结果。
+    localStorage.setItem(
+      `tripatlas.live.${SEED_PLAN_ID}`,
+      JSON.stringify({ current: 'd1-meal-breakfast', modes: {}, skipped: {}, notes: {} }),
+    );
     renderLive();
     await waitFor(() => expect(screen.getByText('接下来')).toBeTruthy());
-
-    // 退到第 1 个节点（第一个节点一定是 D1 的早餐，属餐饮）
-    const prev = screen.getByText('上一个').closest('button');
-    for (let i = 0; i < 40 && prev && !prev.disabled; i += 1) fireEvent.click(prev);
 
     const before = await localDb.expenses.count();
     const amountInput = await screen.findByPlaceholderText('金额（元）');

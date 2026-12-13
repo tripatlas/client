@@ -57,13 +57,19 @@ function injectScopedCss(css: string): void {
 export interface TripFilterDetail {
   day_no?: number;
   mode?: string;
+  /** 费用页的「类型」筛选。 */
+  category?: string;
+  /** 费用页的「日期」筛选（与类型取交集）。 */
+  cost_day_no?: number;
 }
 
-/** 是否带有效筛选条件：day_no 为正数，或 mode 非空。 */
+/** 是否带有效筛选条件：day_no 为正数，或 mode / category / cost_day_no 非空。 */
 export function hasTripFilter(filter: TripFilterDetail | undefined | null): boolean {
   return (
     (typeof filter?.day_no === 'number' && filter.day_no > 0) ||
-    (typeof filter?.mode === 'string' && filter.mode !== '')
+    (typeof filter?.mode === 'string' && filter.mode !== '') ||
+    (typeof filter?.category === 'string' && filter.category !== '') ||
+    (typeof filter?.cost_day_no === 'number' && filter.cost_day_no > 0)
   );
 }
 
@@ -87,14 +93,36 @@ export function segmentsForFilter(
   );
 }
 
-/** 构造筛选后的地图载荷：地点随日期 / 方式一起收敛。 */
+/** 构造筛选后的地图载荷：地点随日期 / 方式 / 费用类型一起收敛。 */
 export function filterMapPayload(
   payload: MapPayload,
   filter: TripFilterDetail | undefined | null,
   trip?: TripData,
 ): MapPayload {
   if (!hasTripFilter(filter)) return payload;
-  const segments = segmentsForFilter(payload, filter);
+  // 费用筛选（类型 ∩ 日期）没有坐标：先算出交集涉及的日期，交通段与落点都按它收敛。
+  const category = filter?.category;
+  const costDay =
+    typeof filter?.cost_day_no === 'number' && filter.cost_day_no > 0 ? filter.cost_day_no : 0;
+  const categoryDays = new Set<number>();
+  if (typeof category === 'string' && category !== '' && trip) {
+    for (const item of trip.budget_items) {
+      if (item.category === category) categoryDays.add(item.day_no);
+    }
+  }
+  if (costDay > 0) {
+    // 费用日期与费用类型取交集：类型里没有这一天 → 交集为空。
+    if (category && !categoryDays.has(costDay)) {
+      categoryDays.clear();
+    } else {
+      categoryDays.clear();
+      categoryDays.add(costDay);
+    }
+  }
+  const costConstrained = Boolean(category) || costDay > 0;
+  const segments = segmentsForFilter(payload, filter).filter(
+    (segment) => !costConstrained || categoryDays.has(segment.day_no),
+  );
   const keys = new Set<string>();
   for (const segment of segments) {
     keys.add(segment.from_key);
@@ -106,6 +134,29 @@ export function filterMapPayload(
     const day = trip.days.find((item) => item.day_no === dayNo);
     for (const key of day?.place_keys ?? []) keys.add(key);
   }
+  if (costConstrained && trip) {
+    for (const day of trip.days) {
+      if (!categoryDays.has(day.day_no)) continue;
+      for (const key of day.place_keys) keys.add(key);
+    }
+  }
+  return {
+    ...payload,
+    segments,
+    places: payload.places.filter((place) => keys.has(place.key)),
+  };
+}
+
+/** 单点聚焦：只保留该地点与和它直接相连的段。 */
+export function focusMapPayload(payload: MapPayload, spotKey: string): MapPayload {
+  if (!spotKey) return payload;
+  const keys = new Set<string>([spotKey]);
+  const segments = payload.segments.filter((segment) => {
+    if (segment.from_key !== spotKey && segment.to_key !== spotKey) return false;
+    keys.add(segment.from_key);
+    keys.add(segment.to_key);
+    return true;
+  });
   return {
     ...payload,
     segments,
@@ -134,8 +185,10 @@ function parseMapPayload(text: string | null | undefined): MapPayload | null {
 /** 行程渲染视图。 */
 export function TripHtmlView({ data, options, active = true, filter }: TripHtmlViewProps): JSX.Element {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  /** 最近一次解析到的地图载荷，供 `trip:filter` 事件筛选后重新挂载。 */
+  /** 最近一次解析到的地图载荷，供 `trip:filter` / `trip:focus` 事件重新挂载。 */
   const payloadRef = useRef<MapPayload | null>(null);
+  /** 最近一次筛选条件（看点清除时恢复到它）。 */
+  const filterRef = useRef<TripFilterDetail>({});
 
   const artifacts = useMemo(() => buildTripArtifacts(data, options), [data, options]);
 
@@ -149,6 +202,13 @@ export function TripHtmlView({ data, options, active = true, filter }: TripHtmlV
     if (!host) return undefined;
 
     if (active) activateTripRuntime(host);
+
+    const mountPayload = (payload: MapPayload): void => {
+      const container = host.querySelector<HTMLElement>('#map');
+      if (!container) return;
+      container.innerHTML = '';
+      void mountMap(container, payload);
+    };
 
     const mapContainer = host.querySelector<HTMLElement>('#map');
     const mapScript = host.querySelector('script#trip-map-data');
@@ -169,19 +229,53 @@ export function TripHtmlView({ data, options, active = true, filter }: TripHtmlV
     };
     document.addEventListener('trip:map-data', handleMapData);
 
-    // 日期/方式 chip 点击 → 用筛选后的载荷重新挂载地图（地图本身无状态）。
+    // 日期/方式/费用类型 chip 点击 → 用筛选后的载荷重新挂载地图（地图本身无状态）。
     const handleFilter = (event: Event): void => {
       const payload = payloadRef.current;
-      const container = host.querySelector<HTMLElement>('#map');
-      if (!payload || !container) return;
+      if (!payload) return;
       const detail = (event as CustomEvent<TripFilterDetail>).detail ?? {};
-      container.innerHTML = ''; // 清掉旧地图/清单残留，再挂载筛选结果
-      void mountMap(container, filterMapPayload(payload, detail, data));
+      filterRef.current = detail;
+      mountPayload(filterMapPayload(payload, detail, data));
+    };
+    // 点「看点」→ 聚焦单个地点；再点一次同一个（place_key 为空）→ 回到筛选视野。
+    const handleFocus = (event: Event): void => {
+      const payload = payloadRef.current;
+      if (!payload) return;
+      const detail = (event as CustomEvent<{ place_key?: string }>).detail;
+      const spotKey = typeof detail?.place_key === 'string' ? detail.place_key : '';
+      const base = filterMapPayload(payload, filterRef.current, data);
+      mountPayload(spotKey ? focusMapPayload(base, spotKey) : base);
+    };
+    // 点「当日交通」→ 地图只留该段两端（与 Web 端、导出 HTML 同一口径）。
+    const handleSegment = (event: Event): void => {
+      const payload = payloadRef.current;
+      if (!payload) return;
+      const detail = (event as CustomEvent<{ from_key?: string; to_key?: string }>).detail ?? {};
+      const keys = [detail.from_key, detail.to_key].filter(
+        (key): key is string => typeof key === 'string' && key !== '',
+      );
+      if (keys.length === 0) {
+        mountPayload(filterMapPayload(payload, filterRef.current, data));
+        return;
+      }
+      const base = filterMapPayload(payload, filterRef.current, data);
+      const wanted = new Set(keys);
+      mountPayload({
+        ...base,
+        segments: base.segments.filter(
+          (segment) => wanted.has(segment.from_key) || wanted.has(segment.to_key),
+        ),
+        places: base.places.filter((place) => wanted.has(place.key)),
+      });
     };
     document.addEventListener('trip:filter', handleFilter);
+    document.addEventListener('trip:focus', handleFocus);
+    document.addEventListener('trip:focus-segment', handleSegment);
 
     return () => {
       document.removeEventListener('trip:filter', handleFilter);
+      document.removeEventListener('trip:focus', handleFocus);
+      document.removeEventListener('trip:focus-segment', handleSegment);
       document.removeEventListener('trip:map-data', handleMapData);
       mirrorBodyClass(host)();
     };

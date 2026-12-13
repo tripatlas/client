@@ -1,6 +1,6 @@
 {
   "name": "tripatlas-client",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "description": "tripatlas/client —— 旅行计划 + 记账应用的安卓 / 跨平台客户端（Capacitor + React）",

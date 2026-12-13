@@ -150,7 +150,7 @@ export function normalizeServerUrl(raw: string): ServerUrlCheck {
 
   const warning =
     url.protocol === 'http:' && !isPrivateHostname(url.hostname)
-      ? '当前地址使用明文 http：账号密码与账单内容会在网络中明文传输，建议仅用于局域网或自建内网环境。'
+      ? '当前地址使用明文 http：账号密码与账单数据会在网络中明文传输，公网使用建议改用 https 以保护数据安全。'
       : null;
 
   return { ok: true, url: normalized, warning };
