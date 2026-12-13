@@ -38,6 +38,8 @@ permissions:
 jobs:
   publish:
     name: 构建 APK 并发布 Release
+    # push 只放行 `v*`；本 repo 的 tag 只用于客户端 APK（与平台仓的镜像 tag 同名但分仓）。
+    if: ${{ github.event_name != 'push' || startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     steps:
       - name: 检出客户端（tag 指向的提交）
@@ -60,6 +62,18 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: tripatlas-client/package-lock.json
+
+      - name: 校验 tag 与客户端版本一致（防止打错 tag 发错包）
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          set -eu
+          tag="${GITHUB_REF_NAME#v}"
+          pkg="$(node -p "require('./package.json').version")"
+          echo "tag 版本: $tag / package.json: $pkg"
+          [ "$tag" = "$pkg" ] || {
+            echo "::error::tag v$tag 与 package.json 的 $pkg 不一致";
+            exit 1;
+          }
 
       # Capacitor 8 的 Gradle 8.14.3 不支持 JDK 25，toolchain 要求 21。
       - name: 安装 JDK 21
