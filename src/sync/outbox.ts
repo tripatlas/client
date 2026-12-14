@@ -273,7 +273,7 @@ export async function retryAllFailed(
   // 刻意**不碰 `conflict`**：冲突条目带着旧的 `base_rev`，直接重置为 pending
   // 只会用同一个 base_rev 再推一次、再冲突一次 —— 变成「点重试永远转圈」。
   // 冲突必须由人显式决策（以服务端为准 / 以本地为准），这是独立的交互，
-  // 当前客户端不产生 update/delete 变更，故该路径尚不可达（已在交付台账记为缺口）。
+  // 当前客户端只产生 create 变更，update/delete 分支不可达，故该路径尚未接线。
   const targets = rows.filter(
     (row) => row.state === 'failed' && (!row.owner_user_id || row.owner_user_id === ownerUserId),
   );
