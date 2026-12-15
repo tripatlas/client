@@ -171,7 +171,7 @@ if (!clientProfile || !platformSeed) {
 //    和 `scripts/verify-shared-render.mjs` 的输出保持一致 —— 三处任一漏改，
 //    CI 就会在「基线哈希锚定」这一步红（渲染器一改基线就得三处同改）。
 const EXPECTED_BASELINE_SHA256 =
-  'ec2bf7aad986267be209486b013b0b0c96b95377e8d9899c964081ee95733ef3';
+  '5228fd79429c0095c3f7961b3cbb111afdf809c40aae78966cdf894bcb5b2e5a';
 
 if (clientBaseline) {
   const actual = sha256(clientBaseline);

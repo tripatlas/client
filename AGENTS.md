@@ -4,6 +4,24 @@
 产品定位、环境变量、目录树、路由表见 [README.md](./README.md)；
 联调、Android 打包、共享包升级见 `docs/`。
 
+> **当前客户端开发工作暂停。**
+> 平台仓正在调整 Web 端 / 服务端数据层（Web 端去掉本地缓存，改为直读服务端数据库）。
+> 暂停期间只维护文档 / [`TODO.md`](./TODO.md) 与必要修复，不新增功能；
+> 等调整完成、共享包新版本发布后再按 README「后续计划」继续。
+
+---
+
+## 0. 代码即文档
+
+本仓**不以仓库外文档为真源**：可核对的文档只有仓库内的代码、类型、测试、注释、
+`README.md`、`AGENTS.md` 与 [`TODO.md`](./TODO.md)。
+
+- 注释解释**为什么**（约束、顺序、踩过的坑），不解释「是什么」；行为变更时同步改注释，
+  行为已不存在就把注释与代码一起删掉，不留过时描述与死代码。
+- 行为 / 接口 / 配置变更时同步更新 `README.md`、本文件与 `TODO.md` 的对应条目。
+- 不引用本机路径或仓库外文档；仓库卫生由 `npm run check:hygiene` 强制。
+- 暂停期间只维护文档 / `TODO.md` 与必要修复，不新增功能；恢复开发后按 README「后续计划」推进。
+
 ---
 
 ## 1. 定位与依赖方向
@@ -105,7 +123,8 @@ Node ≥ 22（Capacitor CLI 要求）。JDK 21 仅在编译 APK 时需要。
   判断依据是**有没有说明用途**，不是「有没有人调用」。
 - 本仓当前已标注的预留面（不要因为 grep 不到调用点就删）：
   `src/platform/capacitor.ts` 的 `getPlatformId` / `readNativePreference` / `writeNativePreference`、
-  `src/styles/tokens.ts` 的 `APP_TOKEN_ENTRIES`、`src/sync/engine.ts` 的 `resetSyncEngine`。
+  `src/styles/tokens.ts` 的 `APP_TOKEN_ENTRIES`、`src/sync/engine.ts` 的 `resetSyncEngine`
+  （已按当前工作树 grep 核实）。待办与后续对齐清单统一登记在 [`TODO.md`](./TODO.md)。
 - 不确定时先查：`git log` 看它是新加的还是一直没人用的；看是否有对应测试或文档承诺。
 - **同一能力只允许一处实现**：金额、分摊、结算、阶段推导、行程渲染全部来自共享包；
   段筛选、地图聚焦等交互规则若共享包已有，不得在本仓复制一份。新增前先查 `@tripatlas/shared` 与平台仓。

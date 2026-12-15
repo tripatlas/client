@@ -32,6 +32,8 @@ const SCAN_TARGETS = [
   'scripts',
   'docs',
   'README.md',
+  'AGENTS.md',
+  'TODO.md',
   '.npmrc',
   '.env.example',
   'capacitor.config.ts',
