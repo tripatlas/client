@@ -41,7 +41,7 @@ import seedProfile from '../data/fixtures/seed-profile.json';
 const FIXTURE_SHA256 = '02211a4c6601b3f0ea675e6334b291d91545f1e45c0f9bdc4119eb0feaefc169';
 
 /** 基线快照的 sha256。 */
-const BASELINE_SHA256 = '5228fd79429c0095c3f7961b3cbb111afdf809c40aae78966cdf894bcb5b2e5a';
+const BASELINE_SHA256 = 'a5e86d2da1a44111fabd1714486e73b0439c99b05a468a740fa36c46f51a8fff';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
