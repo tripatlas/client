@@ -1,5 +1,11 @@
 # Android 工程生成指南
 
+> [!IMPORTANT]
+> **本仓库已停止开发与维护，不再接受新功能、修复或发布。** 所有后续开发已迁移至单仓库
+> [tripatlas/tripatlas](https://github.com/tripatlas/tripatlas)：移动端 → `apps/mobile`，
+> Web → `apps/web`，服务端 → `apps/server`，共享包 → `packages/core` / `packages/local-data` / `packages/ui`。
+> 本仓库的 CI、发布与依赖更新流程均已停用；以下为历史资料，仅存档参考，不再更新。
+
 > 本仓库**已经**用 Capacitor 8 生成了 `android/` 原生工程（`npx cap add android` 成功）。
 > 本文记录：**从零复现**的完整命令序列、**编译 APK** 的环境要求，
 > 以及本机当前的实际状态。
@@ -231,7 +237,7 @@ CORS_ORIGINS="capacitor://localhost,https://localhost" PORT=8080 npm start
 Android 只按 `versionCode` 判断是否为新版本，同为 `1` 会被当成同一个包，设置里永远显示 `1.0`。
 发布工作流校验 tag 与 `package.json` 一致，现在构建脚本也从同一处取值，三处不会再漂移。
 
-CI 与发布工作流各有一道断言（`./gradlew :app:printApkVersion`），确认包内版本确实等于 `package.json`。
+原 CI 与发布工作流各有一道断言（`./gradlew :app:printApkVersion`），确认包内版本确实等于 `package.json`（相关旧工作流已停用）。
 
 ### 8.2 固定 debug 证书：本地与 CI 必须同一把钥匙
 
@@ -241,7 +247,7 @@ CI 与发布工作流各有一道断言（`./gradlew :app:printApkVersion`），
 - 不显式指定的话，每台机器 / 每个 GitHub Actions runner 首次构建时各生成一份 debug 证书 →
   同一个 `com.tripatlas.client` 包名两次构建的签名不同 → Android 报
   `INSTALL_FAILED_UPDATE_INCOMPATIBLE`（"签名不一致"），只能先卸载；
-- 现在本地、CI、Release 产物都用仓库里这一份，`adb install -r` 可直接覆盖升级，**用户数据保留**。
+- 迁移前本地、CI、Release 产物都用仓库里这一份，`adb install -r` 可直接覆盖升级，**用户数据保留**（旧 CI/Release 流程已停用）。
 
 > ⚠️ 一次性过渡：在此修复之前从 GitHub Release 安装的旧包，用的是当时 runner 临时生成的证书，
 > 其私钥已经随 runner 销毁、**无法继承**。从那些版本升级到 `0.2.4` 仍需先卸载一次；

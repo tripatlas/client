@@ -1,13 +1,17 @@
-# AGENTS.md — 客户端仓（tripatlas-client）
+# AGENTS.md — 客户端仓（tripatlas-client，已迁移）
+
+> [!IMPORTANT]
+> **本仓库已停止开发与维护，不再接受新功能、修复或发布。** 所有后续开发已迁移至单仓库
+> [tripatlas/tripatlas](https://github.com/tripatlas/tripatlas)：移动端 → `apps/mobile`，
+> Web → `apps/web`，服务端 → `apps/server`，共享包 → `packages/core` / `packages/local-data` / `packages/ui`。
+> 本仓库的 CI、发布与依赖更新流程均已停用。
+> **编码代理与贡献者请不要在本仓库继续开发或提交改动，请前往新仓库并遵循其 `AGENTS.md`。**
+
+> 以下为迁移前的历史操作约定，仅存档参考；其中命令、CI 与跨仓流程可能已失效。
 
 给在本仓库改代码的编码代理与贡献者的操作约定。
 产品定位、环境变量、目录树、路由表见 [README.md](./README.md)；
 联调、Android 打包、共享包升级见 `docs/`。
-
-> **当前客户端开发工作暂停。**
-> 平台仓正在调整 Web 端 / 服务端数据层（Web 端去掉本地缓存，改为直读服务端数据库）。
-> 暂停期间只维护文档 / [`TODO.md`](./TODO.md) 与必要修复，不新增功能；
-> 等调整完成、共享包新版本发布后再按 README「后续计划」继续。
 
 ---
 
@@ -20,7 +24,7 @@
   行为已不存在就把注释与代码一起删掉，不留过时描述与死代码。
 - 行为 / 接口 / 配置变更时同步更新 `README.md`、本文件与 `TODO.md` 的对应条目。
 - 不引用本机路径或仓库外文档；仓库卫生由 `npm run check:hygiene` 强制。
-- 暂停期间只维护文档 / `TODO.md` 与必要修复，不新增功能；恢复开发后按 README「后续计划」推进。
+- 本仓库已停止维护并迁移至 `tripatlas/tripatlas`；不要在旧仓继续按本文档推进开发，[`TODO.md`](./TODO.md) 中的旧待办已废弃。
 
 ---
 
@@ -49,7 +53,7 @@ Node ≥ 22（Capacitor CLI 要求）。JDK 21 仅在编译 APK 时需要。
 | `npm test` | 清 Vite 缓存后跑 vitest |
 | `npm run verify:visual` | 同源渲染门禁（本仓内） |
 | `npm run verify:shared` | 基线快照与渲染器逐字节对拍 |
-| `npm run verify:cross-repo -- <平台仓根目录>` | 跨仓对拍（CI 用） |
+| `npm run verify:cross-repo -- <平台仓根目录>` | 跨仓对拍（历史 CI 用，已停用） |
 | `npm run check:hygiene` | 仓库卫生检查（见 §5） |
 | `npm run link:shared -- <共享包目录>` | 指向本地未发布的共享包构建产物 |
 | `npm run cap:sync` / `npm run android:assemble` | 同步原生工程 / 打 debug APK |
@@ -90,7 +94,7 @@ Node ≥ 22（Capacitor CLI 要求）。JDK 21 仅在编译 APK 时需要。
    不得另写一套行程 HTML 模板或第二套渲染器 —— 否则 App 内看到的与导出的文件会悄悄分叉。
 5. **基线快照不得手改**：`src/test/__snapshots__/trip-render-reference.html`
    必须由 `node scripts/verify-shared-render.mjs --write` 产出。
-6. **仓库卫生**（`npm run check:hygiene`，CI 也跑）：
+6. **仓库卫生**（`npm run check:hygiene`，原 CI 也跑，已停用）：
    - 不得出现本机相关内容：绝对路径（盘符形式 / 用户主目录形式）、本机用户名与主机名、
      个人目录结构、本机专属运行产物路径；改用相对路径、环境变量或显式参数。
    - 不得引用仓库外的本地材料：文档路径、章节号、外部需求/设计文档编号一律不写；

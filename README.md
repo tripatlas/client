@@ -1,5 +1,12 @@
 # tripatlas-client
 
+> [!IMPORTANT]
+> **本仓库已停止开发与维护，不再接受新功能、修复或发布。** 所有后续开发已迁移至单仓库
+> [tripatlas/tripatlas](https://github.com/tripatlas/tripatlas)：移动端 → `apps/mobile`，
+> Web → `apps/web`，服务端 → `apps/server`，共享包 → `packages/core` / `packages/local-data` / `packages/ui`。
+> 本仓库的 CI、发布与依赖更新流程均已停用；以下内容为迁移前的历史资料，仅存档参考。
+> **编码代理 / 贡献者请不要在本仓库继续开发或提交改动，请前往新仓库。**
+
 > **TripAtlas** —— 旅行计划 + 行程可视化 + 团队记账应用的
 > **安卓 / 跨平台客户端仓**（Capacitor + React + TypeScript）。
 
@@ -12,14 +19,13 @@
 > 在本仓改代码（编码代理 / 贡献者）先读 [`AGENTS.md`](./AGENTS.md)：命令、代码地图、
 > 注释与死代码规范、硬性约束都在那里。
 
-> **当前客户端开发工作暂停。**
-> 平台仓正在做 Web 端 / 服务端数据层调整（Web 端去掉本地缓存，改为直读服务端数据库）。
-> 本仓暂停功能开发，等待该调整完成、共享包新版本发布后再继续；
-> 暂停期间只维护文档 / [`TODO.md`](./TODO.md) 与必要修复，不新增功能。
+> **历史说明**：本仓库已停止维护并迁移至新仓库，旧 CI、发布与跨仓流程均已停用。
+> 下文保留迁移前的内容作历史参考，其中命令、目录结构与跨仓流程可能已失效；
+> 请以新仓库 [tripatlas/tripatlas](https://github.com/tripatlas/tripatlas) 为准。
 
 ---
 
-## 后续计划（暂停解除后）
+## 历史后续计划（已废止，仅供查阅）
 
 1. **对齐平台仓 Web 端最新功能**：参照 Web 现有页面与交互重构本仓页面、交互、数据层与 API 类型，
    视觉与交互风格保持一致（草稿评审 / 采纳、模板生成与取材、AI 改稿入口、版本切换 / 历史 / 回退、
@@ -122,9 +128,9 @@ npm run dev          # → http://localhost:5174
 | `npm test` | Vitest 全量测试（含**跨仓视觉一致性门禁**） |
 | `npm run verify:visual` | 只跑跨仓视觉门禁（渲染产物 **diff = 0**） |
 | `npm run verify:shared` / `npm run verify:shared-render` | 共享包导入冒烟 + 基线比对（带完整输出） |
-| `npm run verify:cross-repo -- <平台仓根目录>` | 跨仓对拍：Web 端快照 vs 客户端快照（**仅 CI**：两个仓都在时跑） |
+| `npm run verify:cross-repo -- <平台仓根目录>` | 跨仓对拍：Web 端快照 vs 客户端快照（历史 CI 流程，已停用；仅两仓共存时可手动运行） |
 | `npm run link:shared -- <共享包目录>` | 可选：临时把共享包指向本地构建产物（不改 `package.json` / lock） |
-| `npm run check:hygiene` | 仓库卫生检查（禁本机路径 / 仓库外本地材料引用），CI 也会跑 |
+| `npm run check:hygiene` | 仓库卫生检查（禁本机路径 / 仓库外本地材料引用），原 CI 也会跑（已停用） |
 | `npm run build` | 类型检查 + Vite 生产构建 → `dist/` |
 | `npm run cap:sync` | 构建 web 资产并同步到 Android 工程 |
 | `npm run android:assemble` | 编译 debug APK |
@@ -195,18 +201,18 @@ tripatlas-client/
 ├── index.html
 ├── .npmrc                             # @tripatlas:registry=https://npm.pkg.github.com
 ├── .env.example                       # 环境变量清单
-├── .github/
-│   ├── dependabot.yml                 # 依赖升级策略
+├── .github/                           # 历史 CI/发布/依赖更新配置（远端均已停用）
+│   ├── dependabot.yml                 # 原依赖升级策略（已停用）
 │   └── workflows/
-│       ├── ci.yml                     # 卫生检查 → 类型检查 → ESLint → 测试 → 跨仓视觉门禁 → 构建 → Android assemble
-│       └── publish-release.yml        # tag 发布：GitHub Release + debug APK
+│       ├── ci.yml                     # 原 CI：卫生检查 → 类型检查 → ESLint → 测试 → 跨仓视觉门禁 → 构建 → Android assemble（已停用）
+│       └── publish-release.yml        # 原 tag 发布：GitHub Release + debug APK（已停用）
 ├── docs/
 │   ├── 联调指南.md                    # 起平台仓服务 / 切换 API / 共享包升级注意事项
 │   ├── 共享包升级指南.md              # 包升级流程与门禁处理
 │   └── android-生成指南.md            # 生成原生工程 + 编译 APK 的完整命令序列
 ├── scripts/
 │   ├── verify-shared-render.mjs       # 共享包导入冒烟 + 基线快照比对（--write 可更新基线）
-│   ├── verify-cross-repo.mjs          # 跨仓对拍（两仓都在时用，CI 跑）
+│   ├── verify-cross-repo.mjs          # 跨仓对拍（历史两仓共存时用，原 CI 跑，已停用）
 │   ├── check-hygiene.mjs              # 仓库卫生检查（禁本机路径 / 仓库外本地材料引用）
 │   ├── link-shared.mjs                # 指向本地未发布的共享包构建产物
 │   └── clean-vite-cache.mjs           # 清 Vite 缓存（测试前跑，防旧产物）
@@ -302,7 +308,10 @@ tripatlas-client/
 
 ---
 
-## 跨仓协作
+## 跨仓协作（历史说明）
+
+> 以下为迁移前 `tripatlas-client` 与 `tripatlas-platform` 双仓协作的历史说明；
+> 相关跨仓 CI、对拍门禁与发布流程均已停用，后续开发统一在单仓库 `tripatlas/tripatlas` 进行。
 
 ### 与平台仓的分工
 
@@ -326,7 +335,7 @@ tripatlas-client/
 
 ```bash
 npm run verify:visual        # 单元测试内的门禁（只依赖本仓 + npm 依赖）
-npm run verify:cross-repo -- <平台仓根目录>   # 跨仓对拍（仅 CI：两个仓都在时）
+npm run verify:cross-repo -- <平台仓根目录>   # 历史跨仓对拍（原 CI 流程，已停用）
 ```
 
 机制（三层）：
@@ -338,7 +347,7 @@ npm run verify:cross-repo -- <平台仓根目录>   # 跨仓对拍（仅 CI：�
 3. **基线 + 跨仓对拍** —— 本仓库存档基线快照
    `src/test/__snapshots__/trip-render-reference.html`（**在本仓库内**，单元测试不依赖平台仓）；
    平台仓的 Web 端也存档了同名基线快照，两者由
-   `npm run verify:cross-repo -- <平台仓根目录>` **逐字节比对**（CI 阻断项）。
+   `npm run verify:cross-repo -- <平台仓根目录>` **逐字节比对**（原 CI 阻断项，已停用）。
 
 ### 共享包升级
 
@@ -359,13 +368,13 @@ npm run verify:cross-repo -- <平台仓根目录>   # 跨仓对拍（仅 CI：�
 
 ## 当前状态
 
-> **功能开发暂停中**（见顶部说明）：只在需要时做文档 / `TODO.md` 维护与必要修复，
-> 不新增功能。下表为暂停前已达到的基线状态。
+> **本仓库已停止开发与维护并迁移至新仓库**（见顶部说明）：旧 CI、发布与依赖更新均已停用。
+> 下表为迁移前已达到的基线状态，仅作历史记录。
 
 | 项 | 状态 |
 |---|---|
-| 功能开发 | **暂停**（等待平台仓 Web / 服务端数据层调整完成、共享包新版本发布） |
-| Capacitor 工程化（配置 / 构建 / CI） | ✅ 完成 |
+| 功能开发 / 维护 | **已停止**（迁移至 `tripatlas/tripatlas` 的 `apps/mobile`） |
+| Capacitor 工程化（配置 / 构建 / CI） | ✅ 完成（原 CI 已停用） |
 | 应用壳 + 同构路由表 + 5 类页面 | ✅ 完成 |
 | API 客户端 + 本地模式（Dexie，空库起步） | ✅ 完成 |
 | 离线记账队列（Dexie outbox，幂等 + 退避 + 账号隔离） | ✅ 完成 |
